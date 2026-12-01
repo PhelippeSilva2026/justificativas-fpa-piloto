@@ -4,7 +4,6 @@ import {
   EnergyDashboardData,
   EnergyFilterOptions,
   EnergyFilterState,
-  EnergyLedgerResponse,
   EnergyUfDrilldownData,
 } from '../../types/energy';
 import { EnergyFilterBar } from '../../components/energy/EnergyFilterBar';
@@ -13,7 +12,7 @@ import { EnergyMonthlyChart } from '../../components/energy/EnergyMonthlyChart';
 import { EnergyUfDrilldown } from '../../components/energy/EnergyUfDrilldown';
 import { EnergyBreakdownGrid } from '../../components/energy/EnergyBreakdownGrid';
 import { EnergyContractsStationsSection } from '../../components/energy/EnergyContractsStationsSection';
-import { EnergyLedgerSort, EnergyLedgerTable } from '../../components/energy/EnergyLedgerTable';
+import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
 
 interface EnergyPageProps {
   onBackToHub: () => void;
@@ -60,11 +59,6 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
   const [ufDrill, setUfDrill] = useState<EnergyUfDrilldownData | null>(null);
   const [isDrillLoading, setIsDrillLoading] = useState(false);
 
-  const [ledgerPage, setLedgerPage] = useState(1);
-  const [ledgerSort, setLedgerSort] = useState<EnergyLedgerSort>('valor_abs');
-  const [ledger, setLedger] = useState<EnergyLedgerResponse | null>(null);
-  const [isLedgerLoading, setIsLedgerLoading] = useState(true);
-
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -76,23 +70,6 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
     }, 300);
     return () => clearTimeout(timer);
   }, [filters.search]);
-
-  // Reset da paginação do razão sempre que os filtros ou ordenação mudarem
-  useEffect(() => {
-    setLedgerPage(1);
-  }, [
-    filters.anomes,
-    filters.contrato,
-    filters.uf,
-    filters.ufMode,
-    filters.centroCusto,
-    filters.estacao,
-    filters.fornecedor,
-    filters.empresa,
-    filters.tipoContrato,
-    debouncedSearch,
-    ledgerSort,
-  ]);
 
   // Carrega opções de filtros do BigQuery
   useEffect(() => {
@@ -185,36 +162,6 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
     return () => controller.abort();
   }, [selectedDrillUf, filters, debouncedSearch, reloadNonce]);
 
-  // Carrega razão contábil paginado
-  useEffect(() => {
-    const controller = new AbortController();
-    setIsLedgerLoading(true);
-
-    const params = buildFilterSearchParams(filters, debouncedSearch);
-    params.set('page', String(ledgerPage));
-    params.set('pageSize', '50');
-    params.set('sortBy', ledgerSort);
-
-    fetch(`/api/energy/ledger?${params.toString()}`, { signal: controller.signal })
-      .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.message || 'Erro ao carregar razão contábil.');
-        }
-        return json.data as EnergyLedgerResponse;
-      })
-      .then((data) => {
-        setLedger(data);
-        setIsLedgerLoading(false);
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        setIsLedgerLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [filters, debouncedSearch, ledgerPage, ledgerSort, reloadNonce]);
-
   const handleChangeFilter = useCallback(
     <K extends keyof EnergyFilterState>(key: K, value: EnergyFilterState[K]) => {
       setFilters((prev) => ({ ...prev, [key]: value }));
@@ -302,11 +249,8 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#1E3A32] tracking-tight">
-                Energia — Realizado 2026 (ACTUAL 2026)
+                Energia
               </h1>
-              <p className="text-xs sm:text-sm text-[#52605A]">
-                Consulta direta ao BigQuery (AREA = Energia · TIPO = ACTUAL 2026) por Contrato RE, Centro de Custo, UF e Estação.
-              </p>
             </div>
           </div>
         </div>
@@ -338,23 +282,14 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
         </div>
       </header>
 
-      {/* Erro de exportação ou consulta BigQuery */}
+      {/* Aviso amigável quando a base estiver em atualização */}
       {(dashboardError || exportError) && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <span className="font-semibold text-rose-800">
-            {dashboardError || exportError}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setExportError(null);
-              setReloadNonce((n) => n + 1);
-            }}
-            className="px-3 py-1.5 rounded-lg bg-[#315F52] hover:bg-[#274D42] text-white font-bold cursor-pointer"
-          >
-            Tentar novamente
-          </button>
-        </div>
+        <DatabaseUpdatingNotice
+          onRetry={() => {
+            setExportError(null);
+            setReloadNonce((n) => n + 1);
+          }}
+        />
       )}
 
       {/* Barra de filtros no topo com Contrato em destaque */}
@@ -417,15 +352,6 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
         activeStation={filters.estacao}
         onToggleContractFilter={(ct) => handleToggleValue('contrato', ct)}
         onToggleStationFilter={(st) => handleToggleValue('estacao', st)}
-      />
-
-      {/* Razão Contábil Detalhado e Paginado */}
-      <EnergyLedgerTable
-        ledger={ledger}
-        isLoading={isLedgerLoading}
-        sortBy={ledgerSort}
-        onChangeSortBy={setLedgerSort}
-        onChangePage={setLedgerPage}
       />
     </div>
   );

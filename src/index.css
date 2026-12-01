@@ -18,6 +18,48 @@
   }
 }
 
+@keyframes sidebarHandleRemind {
+  0%, 72%, 100% {
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.25);
+  }
+  80%, 88% {
+    box-shadow: 0 10px 24px -2px rgba(49, 95, 82, 0.55), 0 0 0 4px rgba(49, 95, 82, 0.2);
+  }
+}
+
+@keyframes sidebarChevronNudge {
+  0%, 72%, 100% {
+    transform: translateX(0);
+  }
+  77% {
+    transform: translateX(4px);
+  }
+  82% {
+    transform: translateX(0);
+  }
+  87% {
+    transform: translateX(4px);
+  }
+  93% {
+    transform: translateX(0);
+  }
+}
+
+.animate-sidebar-handle {
+  animation: sidebarHandleRemind 6.5s ease-in-out infinite;
+}
+
+.animate-sidebar-chevron {
+  animation: sidebarChevronNudge 6.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sidebar-handle,
+  .animate-sidebar-chevron {
+    animation: none;
+  }
+}
+
 /* Scrollbar elegante para o painel de chat */
 .custom-chat-scrollbar::-webkit-scrollbar {
   width: 6px;

@@ -9,12 +9,10 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
-  RealEstateBuildingSaleRow,
   RealEstateDashboardData,
   RealEstateExcelModelData,
   RealEstateFilterOptions,
   RealEstateFilterState,
-  RealEstateLedgerResponse,
   RealEstateUfDrilldownData,
 } from '../../types/realEstate';
 import { RealEstateFilterBar } from '../../components/realestate/RealEstateFilterBar';
@@ -24,11 +22,8 @@ import { RealEstateMonthlyChart } from '../../components/realestate/RealEstateMo
 import { RealEstateUfDrilldown } from '../../components/realestate/RealEstateUfDrilldown';
 import { RealEstateBreakdownGrid } from '../../components/realestate/RealEstateBreakdownGrid';
 import { RealEstateContractsStationsSection } from '../../components/realestate/RealEstateContractsStationsSection';
-import {
-  RealEstateLedgerSort,
-  RealEstateLedgerTable,
-} from '../../components/realestate/RealEstateLedgerTable';
 import { RealEstateExcelView } from '../../components/realestate/RealEstateExcelView';
+import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
 
 interface RealEstatePageProps {
   onBackToHub: () => void;
@@ -88,11 +83,6 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
   const [ufDrill, setUfDrill] = useState<RealEstateUfDrilldownData | null>(null);
   const [isDrillLoading, setIsDrillLoading] = useState(false);
 
-  const [ledgerPage, setLedgerPage] = useState(1);
-  const [ledgerSort, setLedgerSort] = useState<RealEstateLedgerSort>('valor_abs');
-  const [ledger, setLedger] = useState<RealEstateLedgerResponse | null>(null);
-  const [isLedgerLoading, setIsLedgerLoading] = useState(true);
-
   // Estado da Visão Excel (Tabela: Análise + Base P&L)
   const [actCutoffMonth, setActCutoffMonth] = useState<number>(10);
   const [includeOverheadCc, setIncludeOverheadCc] = useState<boolean>(true);
@@ -110,25 +100,6 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
     }, 300);
     return () => clearTimeout(timer);
   }, [filters.search]);
-
-  useEffect(() => {
-    setLedgerPage(1);
-  }, [
-    filters.tipo,
-    filters.anomes,
-    filters.contrato,
-    filters.uf,
-    filters.ufMode,
-    filters.centroCusto,
-    filters.estacao,
-    filters.fornecedor,
-    filters.pais,
-    filters.tipoOperacao,
-    filters.tipoRe,
-    filters.classificacao,
-    debouncedSearch,
-    ledgerSort,
-  ]);
 
   // Opções de filtros conforme cenário (TIPO) selecionado
   useEffect(() => {
@@ -226,38 +197,6 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
     return () => controller.abort();
   }, [viewMode, selectedDrillUf, filters, debouncedSearch, reloadNonce]);
 
-  // Razão contábil paginado
-  useEffect(() => {
-    if (viewMode !== 'executive') return;
-
-    const controller = new AbortController();
-    setIsLedgerLoading(true);
-
-    const params = buildFilterSearchParams(filters, debouncedSearch);
-    params.set('page', String(ledgerPage));
-    params.set('pageSize', '50');
-    params.set('sortBy', ledgerSort);
-
-    fetch(`/api/real-estate/ledger?${params.toString()}`, { signal: controller.signal })
-      .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.message || 'Erro ao carregar razão contábil.');
-        }
-        return json.data as RealEstateLedgerResponse;
-      })
-      .then((data) => {
-        setLedger(data);
-        setIsLedgerLoading(false);
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        setIsLedgerLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [viewMode, filters, debouncedSearch, ledgerPage, ledgerSort, reloadNonce]);
-
   // Dados da Visão Excel (Aba Análise + Aba Base P&L)
   useEffect(() => {
     const controller = new AbortController();
@@ -329,20 +268,6 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
     },
     []
   );
-
-  const handleSelectBuildingFilter = useCallback((row: RealEstateBuildingSaleRow) => {
-    if (row.contrato && row.contrato !== '—') {
-      setFilters((prev) => ({
-        ...prev,
-        contrato: prev.contrato === row.contrato ? 'ALL' : row.contrato,
-      }));
-    } else {
-      setFilters((prev) => ({
-        ...prev,
-        search: prev.search.toUpperCase() === row.imovel.toUpperCase() ? '' : row.imovel,
-      }));
-    }
-  }, []);
 
   const handleSelectPlLeafFilter = useCallback((leafKey: string) => {
     const classifMap: Record<string, string> = {
@@ -471,11 +396,8 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#1E3A32] tracking-tight">
-                Real Estate — Imóveis, Venda de Prédios &amp; P&amp;L 2026
+                Real Estate
               </h1>
-              <p className="text-xs sm:text-sm text-[#52605A]">
-                Aberturas P&amp;L de Real Estate, imóveis alienados (Venda de Prédios) e Visão Excel (Análise + Base P&amp;L) direto do BigQuery.
-              </p>
             </div>
           </div>
         </div>
@@ -542,19 +464,12 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
       </header>
 
       {(dashboardError || exportError) && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <span className="font-semibold text-rose-800">{dashboardError || exportError}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setExportError(null);
-              setReloadNonce((n) => n + 1);
-            }}
-            className="px-3 py-1.5 rounded-lg bg-[#315F52] text-white font-bold cursor-pointer"
-          >
-            Tentar novamente
-          </button>
-        </div>
+        <DatabaseUpdatingNotice
+          onRetry={() => {
+            setExportError(null);
+            setReloadNonce((n) => n + 1);
+          }}
+        />
       )}
 
       {viewMode === 'excel' ? (
@@ -588,10 +503,6 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
 
           <RealEstateBuildingSalesAndPlSection
             plOpenings={dashboard?.plOpenings || []}
-            buildingSales={dashboard?.buildingSales || []}
-            activeContrato={filters.contrato}
-            activeSearch={filters.search}
-            onSelectBuildingFilter={handleSelectBuildingFilter}
             onSelectPlLeafFilter={handleSelectPlLeafFilter}
           />
 
@@ -643,14 +554,6 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
             activeStation={filters.estacao}
             onToggleContractFilter={(ct) => handleToggleValue('contrato', ct)}
             onToggleStationFilter={(st) => handleToggleValue('estacao', st)}
-          />
-
-          <RealEstateLedgerTable
-            ledger={ledger}
-            isLoading={isLedgerLoading}
-            sortBy={ledgerSort}
-            onChangeSortBy={setLedgerSort}
-            onChangePage={setLedgerPage}
           />
         </>
       )}

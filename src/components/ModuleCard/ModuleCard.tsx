@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BarChart3,
   FileCheck2,
+  Layers,
   Zap,
   Building2,
   Scale,
@@ -15,6 +16,7 @@ import { FinancialModuleConfig } from '../../config/modules';
 const ICON_MAP: Record<FinancialModuleConfig['iconName'], React.ComponentType<{ className?: string }>> = {
   BarChart3,
   FileCheck2,
+  Layers,
   Zap,
   Building2,
   Scale,

@@ -1,17 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, Landmark, Layers } from 'lucide-react';
-import {
-  RealEstateBuildingSaleRow,
-  RealEstatePlOpeningRow,
-} from '../../types/realEstate';
-import { formatAnomesLabel, formatBrl, formatBrlCompact, formatInt } from './realEstateFormatters';
+import { Layers } from 'lucide-react';
+import { RealEstatePlOpeningRow } from '../../types/realEstate';
+import { formatBrlCompact } from './realEstateFormatters';
 
 interface RealEstateBuildingSalesAndPlSectionProps {
   plOpenings: RealEstatePlOpeningRow[];
-  buildingSales: RealEstateBuildingSaleRow[];
-  activeContrato: string;
-  activeSearch: string;
-  onSelectBuildingFilter: (row: RealEstateBuildingSaleRow) => void;
   onSelectPlLeafFilter: (leafKey: string) => void;
 }
 
@@ -29,10 +22,6 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
   RealEstateBuildingSalesAndPlSectionProps
 > = ({
   plOpenings,
-  buildingSales,
-  activeContrato,
-  activeSearch,
-  onSelectBuildingFilter,
   onSelectPlLeafFilter,
 }) => {
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
@@ -91,24 +80,10 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
     );
   }, [plOpenings]);
 
-  const buildingTotals = useMemo(() => {
-    return buildingSales.reduce(
-      (acc, r) => {
-        acc.actTotal += r.actTotal;
-        acc.bgtTotal += r.bgtTotal;
-        acc.fct84Total += r.fct84Total;
-        acc.fct48Total += r.fct48Total;
-        if (Math.abs(r.actTotal) > 0.01) acc.realizedCount += 1;
-        return acc;
-      },
-      { actTotal: 0, bgtTotal: 0, fct84Total: 0, fct48Total: 0, realizedCount: 0 }
-    );
-  }, [buildingSales]);
-
   return (
-    <section className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-      {/* Esquerda (7 cols): Aberturas P&L Real Estate (BGT vs ACTUAL vs FCST) */}
-      <div className="xl:col-span-7 bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5 flex flex-col">
+    <section className="w-full">
+      {/* Aberturas P&L Real Estate (BGT vs ACTUAL vs FCST) */}
+      <div className="w-full bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5 flex flex-col">
         <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[#E6EBE4]">
           <div>
             <div className="flex items-center gap-2">
@@ -119,10 +94,6 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                 Aberturas P&amp;L de Real Estate · BGT × ACT × FCST
               </h2>
             </div>
-            <p className="text-xs text-[#52605A] mt-1">
-              Estrutura própria de Real Estate (Receitas, Venda de Prédios, Rentals, IFRS16, IPTU,
-              Facilities, Utilidades, PDD, Ex-Brasil e Overhead).
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -150,8 +121,8 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                 <th className="py-2.5 px-3">Abertura Real Estate</th>
                 <th className="py-2.5 px-3 text-right">BGT 26</th>
                 <th className="py-2.5 px-3 text-right">ACTUAL 26</th>
-                <th className="py-2.5 px-3 text-right">FCST 8+4</th>
                 <th className="py-2.5 px-3 text-right">FCST 4+8</th>
+                <th className="py-2.5 px-3 text-right">FCST 8+4</th>
                 <th className="py-2.5 px-3 text-right">Δ (ACT − BGT)</th>
               </tr>
             </thead>
@@ -177,10 +148,10 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                           {formatBrlCompact(grp.act26)}
                         </td>
                         <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
-                          {formatBrlCompact(grp.fct84)}
+                          {formatBrlCompact(grp.fct48)}
                         </td>
                         <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
-                          {formatBrlCompact(grp.fct48)}
+                          {formatBrlCompact(grp.fct84)}
                         </td>
                         <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
                           <span
@@ -214,11 +185,11 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                             <td className="py-1.5 px-3 text-right font-bold text-[#1E3A32] tabular-nums whitespace-nowrap">
                               {formatBrlCompact(item.act26)}
                             </td>
-                            <td className="py-1.5 px-3 text-right text-[#52605A] tabular-nums whitespace-nowrap">
-                              {formatBrlCompact(item.fct84)}
-                            </td>
                             <td className="py-1.5 px-3 text-right text-[#68756E] tabular-nums whitespace-nowrap">
                               {formatBrlCompact(item.fct48)}
+                            </td>
+                            <td className="py-1.5 px-3 text-right text-[#52605A] tabular-nums whitespace-nowrap">
+                              {formatBrlCompact(item.fct84)}
                             </td>
                             <td
                               className={`py-1.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
@@ -247,10 +218,10 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                     {formatBrlCompact(totals.act26)}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
-                    {formatBrlCompact(totals.fct84)}
+                    {formatBrlCompact(totals.fct48)}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
-                    {formatBrlCompact(totals.fct48)}
+                    {formatBrlCompact(totals.fct84)}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
                     {totals.act26 - totals.bgt26 > 0 ? '+' : ''}
@@ -263,119 +234,6 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
         </div>
       </div>
 
-      {/* Direita (5 cols): Venda de Prédios V.tal */}
-      <div className="xl:col-span-5 bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5 flex flex-col">
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[#E6EBE4]">
-          <div>
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
-                <Landmark className="w-4 h-4" />
-              </div>
-              <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
-                Venda de Prédios V.tal
-              </h2>
-            </div>
-            <p className="text-xs text-[#52605A] mt-1">
-              Imóveis alienados, receitas de venda e ajustes registrados em Real Estate.
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[#EEF4F1] border border-[#C8D5CE] text-[11px] font-bold text-[#315F52] tabular-nums whitespace-nowrap">
-            {formatInt(buildingTotals.realizedCount)} imóveis realizados
-          </span>
-        </div>
-
-        {/* Mini Resumo Executivo Venda de Prédios */}
-        <div className="mt-3.5 grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl bg-emerald-50/75 border border-emerald-200 p-3">
-            <div className="text-[11px] font-bold text-emerald-800">Realizado (ACT 26)</div>
-            <div className="text-sm font-black text-emerald-900 tabular-nums mt-0.5">
-              {formatBrlCompact(buildingTotals.actTotal)}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#FAFBF9] border border-[#D5DCD2] p-3">
-            <div className="text-[11px] font-bold text-[#52605A]">Forecast 8+4</div>
-            <div className="text-sm font-black text-[#1E3A32] tabular-nums mt-0.5">
-              {formatBrlCompact(buildingTotals.fct84Total)}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#FAFBF9] border border-[#D5DCD2] p-3">
-            <div className="text-[11px] font-bold text-[#52605A]">Budget 26</div>
-            <div className="text-sm font-black text-[#1E3A32] tabular-nums mt-0.5">
-              {formatBrlCompact(buildingTotals.bgtTotal)}
-            </div>
-          </div>
-        </div>
-
-        {/* Tabela de Prédios Vendidos */}
-        <div className="mt-3.5 max-h-[380px] overflow-auto border border-[#D5DCD2] rounded-xl flex-1">
-          <table className="w-full text-left text-xs min-w-[460px]">
-            <thead className="bg-[#F3F6F3] text-[11px] font-bold text-[#52605A] sticky top-0 border-b border-[#D5DCD2]">
-              <tr>
-                <th className="py-2 px-3">Imóvel / Descrição</th>
-                <th className="py-2 px-3">Contrato RE</th>
-                <th className="py-2 px-3">Comp.</th>
-                <th className="py-2 px-3 text-right">ACT 26</th>
-                <th className="py-2 px-3 text-right">FCT 8+4</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E6EBE4]">
-              {buildingSales.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-[#68756E]">
-                    Nenhum imóvel ou lançamento de venda encontrado para este recorte.
-                  </td>
-                </tr>
-              ) : (
-                buildingSales.map((row, idx) => {
-                  const isFiltered =
-                    (row.contrato !== '—' && activeContrato === row.contrato) ||
-                    (activeSearch && activeSearch.toUpperCase() === row.imovel.toUpperCase());
-                  const isRealized = Math.abs(row.actTotal) > 0.01;
-                  return (
-                    <tr
-                      key={`${row.imovel}-${row.contrato}-${row.anomes}-${idx}`}
-                      onClick={() => onSelectBuildingFilter(row)}
-                      className={`cursor-pointer transition-colors ${
-                        isFiltered ? 'bg-[#EBF2EE]' : 'hover:bg-[#F3F6F3]'
-                      }`}
-                      title={`${row.texto} · BGT: ${formatBrl(row.bgtTotal)}`}
-                    >
-                      <td className="py-2 px-3">
-                        <div className="flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-[#4F927F] shrink-0" />
-                          <span className="font-extrabold text-[#1E3A32] whitespace-nowrap">
-                            {row.imovel}
-                          </span>
-                          {isRealized && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
-                              ACT
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-[#52605A] truncate max-w-[205px]">
-                          {row.texto}
-                        </div>
-                      </td>
-                      <td className="py-2 px-3 font-semibold text-[#52605A] tabular-nums whitespace-nowrap">
-                        {row.contrato}
-                      </td>
-                      <td className="py-2 px-3 text-[#52605A] whitespace-nowrap">
-                        {row.anomes !== '—' ? formatAnomesLabel(row.anomes) : '—'}
-                      </td>
-                      <td className="py-2 px-3 text-right font-extrabold tabular-nums whitespace-nowrap text-emerald-800">
-                        {Math.abs(row.actTotal) > 0.01 ? formatBrlCompact(row.actTotal) : '—'}
-                      </td>
-                      <td className="py-2 px-3 text-right font-semibold text-[#52605A] tabular-nums whitespace-nowrap">
-                        {Math.abs(row.fct84Total) > 0.01 ? formatBrlCompact(row.fct84Total) : '—'}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </section>
   );
 };

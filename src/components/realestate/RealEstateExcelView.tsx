@@ -15,6 +15,7 @@ import {
   RealEstatePlRow,
 } from '../../types/realEstate';
 import { formatAnomesLabel, formatExcelNumber } from './realEstateFormatters';
+import { DatabaseUpdatingNotice } from '../DatabaseUpdatingNotice';
 
 interface RealEstateExcelViewProps {
   data: RealEstateExcelModelData | null;
@@ -456,18 +457,7 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
         </div>
       </section>
 
-      {error && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex items-center justify-between text-xs">
-          <span className="font-semibold text-rose-800">{error}</span>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="px-3 py-1.5 rounded-lg bg-[#315F52] text-white font-bold cursor-pointer"
-          >
-            Recarregar modelo
-          </button>
-        </div>
-      )}
+      {error && <DatabaseUpdatingNotice compact onRetry={onRetry} />}
 
       {isLoading && !data ? (
         <div className="bg-white rounded-2xl border border-[#D5DCD2] p-8 space-y-4 animate-pulse">

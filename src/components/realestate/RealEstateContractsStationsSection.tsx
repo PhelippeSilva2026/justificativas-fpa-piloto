@@ -28,14 +28,14 @@ export const RealEstateContractsStationsSection: React.FC<RealEstateContractsSta
         <div>
           <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
             {activeTab === 'contracts'
-              ? 'Ranking de Contratos RE (CONTRATO_RE)'
+              ? 'Contratos RE'
               : 'Ranking de Estações e Prédios (SIGLA_ESTACAO)'}
           </h2>
-          <p className="text-xs text-[#52605A] mt-0.5">
-            {activeTab === 'contracts'
-              ? 'Clique em qualquer Contrato RE para isolar seus lançamentos, estações e curva mensal.'
-              : 'Clique em qualquer Estação/Prédio para visualizar locador, tipo de operação e histórico.'}
-          </p>
+          {activeTab === 'stations' && (
+            <p className="text-xs text-[#52605A] mt-0.5">
+              Clique em qualquer Estação/Prédio para visualizar locador, tipo de operação e histórico.
+            </p>
+          )}
         </div>
 
         <div className="inline-flex rounded-xl bg-[#F3F6F3] p-1 border border-[#D5DCD2]">

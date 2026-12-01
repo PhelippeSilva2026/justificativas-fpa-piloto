@@ -1,7 +1,7 @@
 import React from 'react';
 import { EDITABLE_JUSTIFICATION_PERIOD, AVAILABLE_REPORT_PERIODS } from '../utils/reportingPeriod';
 import { CompanyLogo } from './CompanyLogo';
-import { FileSpreadsheet, Presentation, Layers, ArrowLeft, Loader2, Eye, Pencil, ChevronDown } from 'lucide-react';
+import { FileSpreadsheet, Presentation, Layers, ArrowLeft, Loader2, Eye, Pencil, ChevronDown, Clock } from 'lucide-react';
 import { DREWorkbook, CompanyId } from '../types';
 import { COMPANIES } from '../utils/companyConfigs';
 
@@ -108,6 +108,12 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className={`sticky top-0 z-40 ${headerBgClass} text-white border-b shadow-md transition-colors duration-300`}>
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-1.5 flex justify-end border-b border-white/10 bg-black/15">
+        <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white/90 tracking-tight">
+          <Clock className="w-3.5 h-3.5 text-white/75 shrink-0" />
+          <span>Atualização automática diária às 10h e às 14h</span>
+        </span>
+      </div>
       <div className="w-full px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
         {/* LOGO, BOTÃO INÍCIO E MARCA DA EMPRESA */}
         <div className="flex items-center gap-3">

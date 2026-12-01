@@ -28,7 +28,7 @@ export const EnergyContractsStationsSection: React.FC<EnergyContractsStationsSec
         <div>
           <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
             {activeTab === 'contracts'
-              ? 'Ranking de Contratos RE (CONTRATO_RE)'
+              ? 'Contratos RE'
               : 'Ranking de Estações (SIGLA_ESTACAO)'}
           </h2>
           <p className="text-xs text-[#52605A] mt-0.5">

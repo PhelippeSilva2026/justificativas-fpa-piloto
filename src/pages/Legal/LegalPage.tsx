@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   ArrowLeft,
   Download,
   Loader2,
@@ -16,6 +15,7 @@ import { LegalFilterBar } from '../../components/legal/LegalFilterBar';
 import { LegalKpiStrip } from '../../components/legal/LegalKpiStrip';
 import { LegalGovernanceMatrix } from '../../components/legal/LegalGovernanceMatrix';
 import { LegalVendorsPoSection } from '../../components/legal/LegalVendorsPoSection';
+import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
 
 interface LegalPageProps {
   onBackToHub: () => void;
@@ -261,10 +261,13 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
         </header>
 
         {exportError && (
-          <div className="bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 text-xs text-rose-800 font-semibold flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{exportError}</span>
-          </div>
+          <DatabaseUpdatingNotice
+            compact
+            onRetry={() => {
+              setExportError(null);
+              setReloadNonce((n) => n + 1);
+            }}
+          />
         )}
 
         {/* Barra de Filtros */}
@@ -275,24 +278,9 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
           onReset={handleResetFilters}
         />
 
-        {/* Estado de erro ou carregamento */}
+        {/* Estado de atualização do banco ou carregamento */}
         {dashboardError ? (
-          <div className="bg-white border border-rose-200 rounded-2xl p-6 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-sm font-bold text-rose-800">
-                Erro ao consultar base de Legal no BigQuery
-              </h3>
-              <p className="text-xs text-rose-700 mt-1">{dashboardError}</p>
-              <button
-                type="button"
-                onClick={() => setReloadNonce((n) => n + 1)}
-                className="mt-3 px-3 py-1.5 text-xs font-bold bg-[#315F52] hover:bg-[#274D42] text-white rounded-lg cursor-pointer"
-              >
-                Tentar novamente
-              </button>
-            </div>
-          </div>
+          <DatabaseUpdatingNotice onRetry={() => setReloadNonce((n) => n + 1)} />
         ) : isDashboardLoading && !dashboard ? (
           <div className="bg-white border border-[#D5DCD2] rounded-2xl p-12 flex flex-col items-center justify-center gap-3">
             <Loader2 className="w-6 h-6 animate-spin text-[#315F52]" />

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, Building2, Users } from 'lucide-react';
+import { BookOpen, Users } from 'lucide-react';
 import {
   EnergyAccountRow,
   EnergyCostCenterRow,
@@ -18,110 +18,17 @@ interface EnergyBreakdownGridProps {
 }
 
 export const EnergyBreakdownGrid: React.FC<EnergyBreakdownGridProps> = ({
-  byCostCenter,
   bySupplier,
   byAccount,
-  activeCc,
   activeSupplier,
-  onToggleCcFilter,
   onToggleSupplierFilter,
 }) => {
   const [rightTab, setRightTab] = useState<'supplier' | 'account'>('supplier');
 
-  const maxCcAbs = Math.max(1, ...byCostCenter.map((c) => Math.abs(c.netTotal)));
-
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      {/* Esquerda: Abertura por Centro de Custo */}
-      <div className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5 flex flex-col">
-        <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#E6EBE4]">
-          <div>
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-[#315F52]" />
-              <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
-                Abertura por Centro de Custo
-              </h2>
-            </div>
-            <p className="text-xs text-[#52605A] mt-0.5">
-              Clique em um Centro de Custo para filtrar todos os gráficos e o razão.
-            </p>
-          </div>
-          <span className="text-[11px] font-bold text-[#52605A] tabular-nums shrink-0">
-            {byCostCenter.length} centros
-          </span>
-        </div>
-
-        <div className="mt-3 max-h-[420px] overflow-y-auto border border-[#D5DCD2] rounded-xl">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F3F6F3] text-[11px] font-bold text-[#52605A] sticky top-0 border-b border-[#D5DCD2]">
-              <tr>
-                <th className="py-2.5 px-3">Centro de Custo</th>
-                <th className="py-2.5 px-3 text-right">Est. / Ctto</th>
-                <th className="py-2.5 px-3 text-right">Custos</th>
-                <th className="py-2.5 px-3 text-right">Créditos</th>
-                <th className="py-2.5 px-3 text-right">Líquido</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E6EBE4]">
-              {byCostCenter.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-[#68756E]">
-                    Nenhum Centro de Custo encontrado.
-                  </td>
-                </tr>
-              ) : (
-                byCostCenter.map((cc) => {
-                  const isActive = activeCc === cc.cc;
-                  const barPct = Math.max(3, Math.round((Math.abs(cc.netTotal) / maxCcAbs) * 100));
-
-                  return (
-                    <tr
-                      key={cc.cc}
-                      onClick={() => onToggleCcFilter(cc.cc)}
-                      className={`cursor-pointer transition-colors ${
-                        isActive ? 'bg-[#EBF2EE]' : 'hover:bg-[#FAFBF9]'
-                      }`}
-                    >
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-[#1E3A32] tabular-nums">{cc.cc}</span>
-                          {isActive && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#315F52] text-white">
-                              Ativo
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-[#52605A] truncate max-w-[230px]">
-                          {cc.ccDesc || 'Sem descrição'}
-                        </div>
-                        <svg className="w-full h-1 mt-1.5" viewBox="0 0 100 3" preserveAspectRatio="none" aria-hidden="true">
-                          <rect x="0" y="0" width="100" height="3" rx="1.5" fill="#E6EBE4" />
-                          <rect x="0" y="0" width={barPct} height="3" rx="1.5" fill={isActive ? '#315F52' : '#7BA698'} />
-                        </svg>
-                      </td>
-                      <td className="py-2.5 px-3 text-right text-[#52605A] tabular-nums whitespace-nowrap">
-                        {formatInt(cc.stations)} / {formatInt(cc.contracts)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right text-rose-700 tabular-nums whitespace-nowrap">
-                        {formatBrlCompact(cc.grossCost)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right text-emerald-700 tabular-nums whitespace-nowrap">
-                        +{formatBrlCompact(cc.grossCredit)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-extrabold text-[#1E3A32] tabular-nums whitespace-nowrap">
-                        {formatBrl(cc.netTotal)}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Direita: Abas de Fornecedores (Top 30) & Contas Contábeis */}
-      <div className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5 flex flex-col">
+    <section className="w-full">
+      {/* Abas de Fornecedores (Top 30) & Contas Contábeis */}
+      <div className="w-full bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5 flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#E6EBE4]">
           <div>
             <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
@@ -129,11 +36,11 @@ export const EnergyBreakdownGrid: React.FC<EnergyBreakdownGridProps> = ({
                 ? 'Principais Fornecedores e Concessionárias'
                 : 'Abertura por Conta Contábil'}
             </h2>
-            <p className="text-xs text-[#52605A] mt-0.5">
-              {rightTab === 'supplier'
-                ? 'Clique em um fornecedor para aplicar filtro cruzado na análise.'
-                : 'Visão contábil consolidando despesas, rateios e recuperações.'}
-            </p>
+            {rightTab === 'account' && (
+              <p className="text-xs text-[#52605A] mt-0.5">
+                Visão contábil consolidando despesas, rateios e recuperações.
+              </p>
+            )}
           </div>
 
           <div className="inline-flex rounded-xl bg-[#F3F6F3] p-1 border border-[#D5DCD2]">

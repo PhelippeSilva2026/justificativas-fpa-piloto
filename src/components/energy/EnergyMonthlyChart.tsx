@@ -32,12 +32,9 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-[#315F52]" />
             <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
-              Evolução Mensal 2026 (ACTUAL 2026)
+              Evolução Mensal
             </h2>
           </div>
-          <p className="text-xs text-[#52605A] mt-0.5">
-            Clique em qualquer mês para filtrar toda a página pela competência selecionada.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-[#52605A]">
@@ -57,9 +54,9 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
       </div>
 
       {/* Barra de inspeção do mês em hover ou selecionado */}
-      <div className="mt-3 mb-4 min-h-[34px] rounded-xl bg-[#FAFBF9] border border-[#E6EBE4] px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
-        {activePoint ? (
-          <>
+      <div className="mt-3 mb-4 min-h-[36px] flex items-center">
+        {activePoint && (
+          <div className="w-full rounded-xl bg-[#FAFBF9] border border-[#E6EBE4] px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="font-bold text-[#1E3A32]">
               {formatAnomesLabel(activePoint.anomes)} ({activePoint.anomes})
               <span className="text-[#68756E] font-medium ml-2 tabular-nums">
@@ -77,11 +74,7 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
                 Líquido: <strong className="text-[#1E3A32]">{formatBrl(activePoint.netTotal)}</strong>
               </span>
             </div>
-          </>
-        ) : (
-          <span className="text-[#68756E]">
-            Passe o mouse ou clique em uma barra mensal para inspecionar Custos, Créditos e Líquido da competência.
-          </span>
+          </div>
         )}
       </div>
 

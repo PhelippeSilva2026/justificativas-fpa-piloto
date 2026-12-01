@@ -1,6 +1,6 @@
 import React from 'react';
 import { EnergySummary } from '../../types/energy';
-import { formatBrl, formatBrlCompact, formatInt } from './energyFormatters';
+import { formatBrlCompact, formatInt } from './energyFormatters';
 
 interface EnergyKpiStripProps {
   summary: EnergySummary | null;
@@ -10,8 +10,8 @@ interface EnergyKpiStripProps {
 export const EnergyKpiStrip: React.FC<EnergyKpiStripProps> = ({ summary, isLoading }) => {
   if (isLoading && !summary) {
     return (
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {Array.from({ length: 4 }).map((_, i) => (
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {Array.from({ length: 3 }).map((_, i) => (
           <div
             key={i}
             className="bg-white rounded-2xl border border-[#D5DCD2] p-5 h-[132px] animate-pulse flex flex-col justify-between"
@@ -41,12 +41,9 @@ export const EnergyKpiStrip: React.FC<EnergyKpiStripProps> = ({ summary, isLoadi
     valueWithContract: 0,
   };
 
-  const contractRowPct = s.totalRows > 0 ? Math.round((s.rowsWithContract / s.totalRows) * 100) : 0;
-  const stationRowPct = s.totalRows > 0 ? Math.round((s.rowsWithStation / s.totalRows) * 100) : 0;
-
   return (
-    <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-      {/* KPI 1: Líquido Realizado */}
+    <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* KPI 1: Resultado Líquido */}
       <div className="bg-white rounded-2xl border border-[#D5DCD2] p-5 flex flex-col justify-between shadow-2xs">
         <div className="text-xs font-bold text-[#52605A]">
           Resultado Líquido · ACTUAL 2026
@@ -59,9 +56,6 @@ export const EnergyKpiStrip: React.FC<EnergyKpiStripProps> = ({ summary, isLoadi
           >
             {formatBrlCompact(s.netTotal)}
           </div>
-          <div className="text-[11px] font-medium text-[#68756E] tabular-nums mt-0.5">
-            Exato: {formatBrl(s.netTotal)}
-          </div>
         </div>
         <div className="mt-3 pt-2.5 border-t border-[#E6EBE4] flex items-center justify-between text-[11px] text-[#52605A] tabular-nums">
           <span>Lançamentos filtrados</span>
@@ -69,23 +63,14 @@ export const EnergyKpiStrip: React.FC<EnergyKpiStripProps> = ({ summary, isLoadi
         </div>
       </div>
 
-      {/* KPI 2: Custos Brutos vs Créditos / Estornos */}
+      {/* KPI 2: Custos OPEX */}
       <div className="bg-white rounded-2xl border border-[#D5DCD2] p-5 flex flex-col justify-between shadow-2xs">
         <div className="text-xs font-bold text-[#52605A]">
-          Abertura Custos vs. Créditos
+          Custos OPEX
         </div>
-        <div className="mt-2 space-y-1.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[11px] font-semibold text-[#52605A]">Custos / Despesas</span>
-            <span className="text-base font-extrabold text-rose-700 tabular-nums">
-              {formatBrlCompact(s.grossCost)}
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[11px] font-semibold text-[#52605A]">Créditos / Recuperações</span>
-            <span className="text-base font-extrabold text-emerald-700 tabular-nums">
-              +{formatBrlCompact(s.grossCredit)}
-            </span>
+        <div className="mt-2">
+          <div className="text-2xl font-black tracking-tight tabular-nums text-rose-700">
+            {formatBrlCompact(s.grossCost)}
           </div>
         </div>
         <div className="mt-3 pt-2.5 border-t border-[#E6EBE4] flex items-center justify-between text-[11px] text-[#52605A] tabular-nums">
@@ -94,41 +79,14 @@ export const EnergyKpiStrip: React.FC<EnergyKpiStripProps> = ({ summary, isLoadi
         </div>
       </div>
 
-      {/* KPI 3: Contratos RE */}
+      {/* KPI 3: Receitas / Créditos */}
       <div className="bg-white rounded-2xl border border-[#D5DCD2] p-5 flex flex-col justify-between shadow-2xs">
         <div className="text-xs font-bold text-[#52605A]">
-          Contratos RE (CONTRATO_RE)
+          Receitas / Créditos
         </div>
         <div className="mt-2">
-          <div className="text-2xl font-black text-[#1E3A32] tracking-tight tabular-nums">
-            {formatInt(s.distinctContracts)}
-          </div>
-          <div className="text-[11px] font-medium text-[#68756E] tabular-nums mt-0.5">
-            {contractRowPct}% dos lançamentos vinculados a contrato
-          </div>
-        </div>
-        <div className="mt-3 pt-2.5 border-t border-[#E6EBE4] flex items-center justify-between text-[11px] text-[#52605A] tabular-nums">
-          <span>Líquido com contrato</span>
-          <span className="font-bold text-[#1E3A32]">{formatBrlCompact(s.valueWithContract)}</span>
-        </div>
-      </div>
-
-      {/* KPI 4: Estações & Cobertura Geográfica */}
-      <div className="bg-white rounded-2xl border border-[#D5DCD2] p-5 flex flex-col justify-between shadow-2xs">
-        <div className="text-xs font-bold text-[#52605A]">
-          Estações &amp; Abrangência Geográfica
-        </div>
-        <div className="mt-2">
-          <div className="flex items-baseline gap-2.5">
-            <span className="text-2xl font-black text-[#1E3A32] tracking-tight tabular-nums">
-              {formatInt(s.distinctStations)}
-            </span>
-            <span className="text-xs font-semibold text-[#52605A]">
-              estações · {formatInt(s.distinctUfs)} UFs
-            </span>
-          </div>
-          <div className="text-[11px] font-medium text-[#68756E] tabular-nums mt-0.5">
-            {stationRowPct}% das linhas com sigla de estação
+          <div className="text-2xl font-black tracking-tight tabular-nums text-emerald-700">
+            +{formatBrlCompact(s.grossCredit)}
           </div>
         </div>
         <div className="mt-3 pt-2.5 border-t border-[#E6EBE4] flex items-center justify-between text-[11px] text-[#52605A] tabular-nums">

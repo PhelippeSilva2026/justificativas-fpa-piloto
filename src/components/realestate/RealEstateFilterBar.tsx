@@ -80,10 +80,6 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#1E3A32]">
           <Filter className="w-4 h-4 text-[#315F52]" />
           <span>Filtros de Análise</span>
-          <span className="text-[#9AA8A1]">·</span>
-          <span className="font-medium text-[#52605A]">
-            Recorte fixo: ÁREA = Real Estate / Cenário = {filters.tipo}
-          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

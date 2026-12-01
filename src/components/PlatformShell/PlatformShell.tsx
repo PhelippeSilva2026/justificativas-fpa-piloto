@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Menu } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronRight, Clock, Menu } from 'lucide-react';
 import { FINANCIAL_MODULES, FinancialModuleId, PlatformPageId } from '../../config/modules';
 import { ModuleMenu } from '../ModuleMenu';
 
@@ -17,6 +17,31 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const handleDesktopMouseEnter = () => {
+    clearCloseTimer();
+    setDesktopMenuOpen(true);
+  };
+
+  const handleDesktopMouseLeave = () => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setDesktopMenuOpen(false);
+    }, 160);
+  };
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
 
   return (
     <div className="min-h-screen lg:h-screen w-full bg-[#F3F4F6] text-[#18181B] flex flex-col lg:flex-row font-sans lg:overflow-hidden">
@@ -69,19 +94,75 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
         </div>
       )}
 
-      {/* Sidebar fixa à esquerda de 285px (desktop/notebook >= lg) */}
-      <div className="hidden lg:block w-[285px] shrink-0 h-full border-r border-[#2B2B2E]">
-        <ModuleMenu
-          modules={FINANCIAL_MODULES}
-          activePage={activePage}
-          onSelectModule={onSelectModule}
-          onSelectHome={onBackToHub}
-        />
+      {/* Menu lateral retrátil no desktop (>= lg): aparece ao passar o mouse na setinha/borda e some ao retirar */}
+      <div
+        onMouseLeave={handleDesktopMouseLeave}
+        className={`hidden lg:block fixed inset-y-0 left-0 z-40 ${
+          desktopMenuOpen ? 'w-[285px] pointer-events-auto' : 'w-6 pointer-events-none'
+        }`}
+      >
+        {/* Faixa sensível na borda esquerda quando recolhido */}
+        {!desktopMenuOpen && (
+          <div
+            onMouseEnter={handleDesktopMouseEnter}
+            className="pointer-events-auto fixed inset-y-0 left-0 w-2.5 z-40"
+          />
+        )}
+
+        {/* Setinha visível na lateral esquerda para abrir o menu */}
+        <button
+          type="button"
+          onMouseEnter={handleDesktopMouseEnter}
+          onClick={() => {
+            clearCloseTimer();
+            setDesktopMenuOpen((prev) => !prev);
+          }}
+          aria-label="Abrir menu de páginas"
+          title="Passe o mouse para abrir o menu"
+          className={`pointer-events-auto fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center justify-center w-9 h-22 rounded-r-2xl bg-[#1C1C1E]/95 hover:bg-[#315F52] text-white border border-l-0 border-white/20 cursor-pointer transition-all duration-200 ${
+            desktopMenuOpen
+              ? 'opacity-0 -translate-x-2 pointer-events-none'
+              : 'opacity-95 hover:opacity-100 translate-x-0 animate-sidebar-handle'
+          }`}
+        >
+          <ChevronRight
+            className={`w-5 h-5 ${desktopMenuOpen ? '' : 'animate-sidebar-chevron'}`}
+            strokeWidth={2.5}
+          />
+        </button>
+
+        {/* Painel deslizante de 285px */}
+        <aside
+          onMouseEnter={handleDesktopMouseEnter}
+          className={`fixed inset-y-0 left-0 z-50 w-[285px] border-r border-[#2B2B2E] shadow-2xl transition-transform duration-200 ease-out ${
+            desktopMenuOpen
+              ? 'translate-x-0 pointer-events-auto'
+              : '-translate-x-full pointer-events-none'
+          }`}
+        >
+          <ModuleMenu
+            modules={FINANCIAL_MODULES}
+            activePage={activePage}
+            onSelectModule={onSelectModule}
+            onSelectHome={onBackToHub}
+          />
+        </aside>
       </div>
 
-      {/* Área principal neutra ocupando toda a largura restante */}
-      <div className="relative flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto bg-[#F3F4F6]">
-        <div className="relative z-10 flex-1 w-full px-5 sm:px-7 lg:px-8 py-5 flex flex-col min-h-0">
+      {/* Área principal ocupando 100% da largura disponível */}
+      <div
+        onClick={() => {
+          if (desktopMenuOpen) setDesktopMenuOpen(false);
+        }}
+        className="relative flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto bg-[#F3F4F6]"
+      >
+        <div className="relative z-10 flex-1 w-full px-5 sm:px-7 lg:pl-12 lg:pr-8 pt-3.5 pb-5 flex flex-col min-h-0">
+          <div className="w-full flex justify-end mb-2.5 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#3F3F46] tracking-tight">
+              <Clock className="w-3.5 h-3.5 text-[#52525B] shrink-0" />
+              <span>Atualização automática diária às 10h e às 14h</span>
+            </span>
+          </div>
           {children}
         </div>
       </div>

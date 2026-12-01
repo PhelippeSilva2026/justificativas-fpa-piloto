@@ -12,6 +12,7 @@ import { COMPANIES, getCompanyWorkbook, getCompanySampleJustifications } from '.
 import { isWithinReconciliationTolerance } from './utils/formatters';
 import { FinancialModuleId, PlatformPageId } from './config/modules';
 import { PlatformPageRouter } from './components/PlatformPageRouter';
+import { DatabaseUpdatingNotice } from './components/DatabaseUpdatingNotice';
 import { Navbar } from './components/Navbar';
 import { OrganizationFilterCard } from './components/OrganizationFilterCard';
 import { SelectionCard } from './components/SelectionCard';
@@ -1274,42 +1275,23 @@ export default function App() {
              LAYOUT DE EDIÇÃO E ANÁLISE EXECUTIVA
              =================================================== */
           <div className="space-y-6">
-            {/* AVISO DE BANCO VAZIO OU ERRO DE CARREGAMENTO (SEM DADOS FAKE) */}
+            {/* AVISO DE BASE EM ATUALIZAÇÃO QUANDO NÃO HOUVER LINHAS CARREGADAS */}
             {!isAutoLoadingGcp && workbook.rows.length === 0 && (
-              <div className="bg-white rounded-3xl border border-amber-300 p-6 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-                    <Database className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#14412A]">
-                      Nenhum dado carregado para {company.name} ({selectedPeriod})
-                    </h3>
-                    <p className="text-xs text-[#5A6454] mt-0.5">
-                      {gcpLoadError
-                        ? `Falha na consulta ao banco: ${gcpLoadError}`
-                        : 'Os dados não foram retornados pelo banco. Nenhum dado fictício (fake) é exibido.'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => loadAllFromGcp(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#14412A] hover:bg-[#1E5638] text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 text-[#39FF00]" />
-                    Recarregar Banco
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsGcpModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#CCD8C7] bg-[#FAFBF9] hover:bg-white text-[#14412A] text-xs font-bold transition-all cursor-pointer"
-                  >
-                    Configurar GCP
-                  </button>
-                </div>
-              </div>
+              <DatabaseUpdatingNotice
+                onRetry={() => loadAllFromGcp(true)}
+                retryLabel="Atualizar base"
+                secondaryAction={
+                  gcpLoadError ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsGcpModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#CCD8C7] bg-[#FAFBF9] hover:bg-white text-[#14412A] text-xs font-bold transition-all cursor-pointer"
+                    >
+                      Configurar GCP
+                    </button>
+                  ) : undefined
+                }
+              />
             )}
 
             {/* LINHA 1: CARD 1 (Filtro Organizacional Diretoria/Área) + CARD 2 (Selecionar Linha N3) */}

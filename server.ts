@@ -54,6 +54,16 @@ import {
   getPlanFinFilterOptions,
   type PlanFinFilterParams,
 } from './server/planFinAnalytics';
+import {
+  cancelCapexExportJob,
+  createCapexCsvStream,
+  getCapexBuilderOptions,
+  getCapexExecutiveData,
+  getCapexExportJob,
+  previewCapexCustomReport,
+  startCapexCsvExportJob,
+  type CapexCustomQueryParams,
+} from './server/capexAnalytics';
 
 dotenv.config();
 EventEmitter.defaultMaxListeners = 100;
@@ -2758,6 +2768,197 @@ app.post('/api/plan-fin/export-excel', async (req: Request, res: Response) => {
     const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
     console.error('[Plan Fin Export Excel] Erro:', error);
     return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+function parseCapexBody(body: Record<string, unknown>): CapexCustomQueryParams {
+  const arr = (val: unknown): string[] | undefined =>
+    Array.isArray(val) ? val.filter((v): v is string => typeof v === 'string' && Boolean(v.trim())) : undefined;
+  const str = (val: unknown): string | undefined =>
+    typeof val === 'string' && val.trim() ? val.trim() : undefined;
+  return {
+    reports: arr(body.reports),
+    months: arr(body.months),
+    areas: arr(body.areas),
+    empresas: arr(body.empresas),
+    pepTypes: arr(body.pepTypes),
+    entryTypes: arr(body.entryTypes),
+    docTypes: arr(body.docTypes),
+    projectPrefix: str(body.projectPrefix),
+    selectedProjects: arr(body.selectedProjects),
+    textSearch: str(body.textSearch),
+    columns: arr(body.columns),
+    limit: typeof body.limit === 'number' ? body.limit : undefined,
+  };
+}
+
+app.get('/api/capex/executive', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const forceRefresh = req.query.refresh === '1';
+    const data = await getCapexExecutiveData(bigquery, forceRefresh);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[CAPEX Executive] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.get('/api/capex/builder-options', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const forceRefresh = req.query.refresh === '1';
+    const data = await getCapexBuilderOptions(bigquery, forceRefresh);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[CAPEX Builder Options] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.post('/api/capex/preview', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const filters = parseCapexBody((req.body || {}) as Record<string, unknown>);
+    const data = await previewCapexCustomReport(bigquery, filters);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[CAPEX Preview] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.post('/api/capex/export/start', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const filters = parseCapexBody(body);
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const job = startCapexCsvExportJob(bigquery, filters);
+
+    return res.json({
+      success: true,
+      jobId: job.jobId,
+      status: job.status,
+    });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[CAPEX Export Start] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.get('/api/capex/export/status/:jobId', (req: Request, res: Response) => {
+  const job = getCapexExportJob(String(req.params.jobId || ''));
+  if (!job) {
+    return res.status(404).json({
+      success: false,
+      message: 'Tarefa de exportação não encontrada ou expirada.',
+    });
+  }
+
+  return res.json({
+    success: true,
+    job: {
+      jobId: job.jobId,
+      status: job.status,
+      phaseLabel: job.phaseLabel,
+      totalRows: job.totalRows,
+      processedRows: job.processedRows,
+      totalBytesWritten: job.totalBytesWritten,
+      partsCount: job.partsCount,
+      percent: job.percent,
+      errorMessage: job.errorMessage,
+      parts: job.parts.map((p) => ({
+        index: p.index,
+        fileName: p.fileName,
+        sizeBytes: p.sizeBytes,
+        rowCount: p.rowCount,
+      })),
+    },
+  });
+});
+
+app.post('/api/capex/export/cancel/:jobId', (req: Request, res: Response) => {
+  const cancelled = cancelCapexExportJob(String(req.params.jobId || ''));
+  return res.json({ success: cancelled });
+});
+
+app.get('/api/capex/export/download/:jobId/:partIndex', (req: Request, res: Response) => {
+  const job = getCapexExportJob(String(req.params.jobId || ''));
+  if (!job || job.status !== 'ready') {
+    return res.status(404).json({
+      success: false,
+      message: 'Arquivo CSV não encontrado ou ainda em preparação.',
+    });
+  }
+
+  const partIndex = Number.parseInt(String(req.params.partIndex || ''), 10);
+  if (!Number.isInteger(partIndex) || partIndex < 0 || partIndex >= job.parts.length) {
+    return res.status(400).json({
+      success: false,
+      message: 'Índice de parte inválido.',
+    });
+  }
+
+  const part = job.parts[partIndex];
+  if (!fs.existsSync(part.tempPath)) {
+    return res.status(404).json({
+      success: false,
+      message: 'Arquivo temporário expirado. Gere o download novamente.',
+    });
+  }
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Length', String(part.sizeBytes));
+  res.setHeader('Content-Disposition', `attachment; filename="${part.fileName}"`);
+
+  const readStream = fs.createReadStream(part.tempPath);
+  readStream.on('error', (err) => {
+    console.error('[CAPEX Export Part Download] Erro:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: 'Erro ao ler arquivo CSV gerado.' });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  });
+  readStream.pipe(res);
+});
+
+app.post('/api/capex/export', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const filters = parseCapexBody(body);
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+
+    const { headerLine, stream, formatRow } = createCapexCsvStream(bigquery, filters);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="CAPEX_SAP_Personalizado.csv"');
+    res.write('\uFEFF' + headerLine);
+
+    stream.on('data', (row: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(formatRow(row));
+      }
+    });
+    stream.on('end', () => {
+      if (!res.writableEnded) res.end();
+    });
+    stream.on('error', (err: Error) => {
+      console.error('[CAPEX Export CSV Stream] Erro:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, message: err.message });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
+    return;
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[CAPEX Export] Erro:', error);
+    return res.status(400).json({ success: false, message: formatted.message });
   }
 });
 

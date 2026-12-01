@@ -6,6 +6,7 @@ import { PlatformShell } from './PlatformShell';
 import { FinancialHubPage } from '../pages/FinancialHub';
 
 const ClosingJustificationsPage = lazy(() => import('../pages/ClosingJustifications'));
+const CapexPage = lazy(() => import('../pages/Capex'));
 const EnergyPage = lazy(() => import('../pages/Energy'));
 const RealEstatePage = lazy(() => import('../pages/RealEstate'));
 const LegalPage = lazy(() => import('../pages/Legal'));
@@ -54,6 +55,7 @@ export const PlatformPageRouter: React.FC<PlatformPageRouterProps> = ({
               onBackToHub={onBackToHub}
             />
           )}
+          {activePage === 'capex' && <CapexPage onBackToHub={onBackToHub} />}
           {activePage === 'energy' && <EnergyPage onBackToHub={onBackToHub} />}
           {activePage === 'real-estate' && <RealEstatePage onBackToHub={onBackToHub} />}
           {activePage === 'legal' && <LegalPage onBackToHub={onBackToHub} />}

@@ -1,6 +1,7 @@
 export type PlatformPageId =
   | 'hub'
   | 'closing-justifications'
+  | 'capex'
   | 'energy'
   | 'real-estate'
   | 'legal'
@@ -19,6 +20,7 @@ export interface FinancialModuleConfig {
   iconName:
     | 'BarChart3'
     | 'FileCheck2'
+    | 'Layers'
     | 'Zap'
     | 'Building2'
     | 'Scale'
@@ -40,6 +42,12 @@ export const FINANCIAL_MODULES: FinancialModuleConfig[] = [
     title: 'Fechamento e Justificativas',
     description: 'Análise mensal, desvios e justificativas por empresa.',
     iconName: 'FileCheck2',
+  },
+  {
+    id: 'capex',
+    title: 'CAPEX',
+    description: 'Visão executiva CAPEX por área, orçamento e extração personalizada SAP.',
+    iconName: 'Layers',
   },
   {
     id: 'energy',
