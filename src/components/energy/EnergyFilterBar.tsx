@@ -68,10 +68,6 @@ export const EnergyFilterBar: React.FC<EnergyFilterBarProps> = ({
         <div className="flex items-center gap-2 text-xs font-bold text-[#1E3A32]">
           <Filter className="w-4 h-4 text-[#315F52]" />
           <span>Filtros de Análise</span>
-          <span className="text-[#94A39D]">·</span>
-          <span className="font-medium text-[#52605A]">
-            Recorte fixo: ÁREA = Energia / TIPO = ACTUAL 2026
-          </span>
         </div>
 
         {activeChips.length > 0 && (

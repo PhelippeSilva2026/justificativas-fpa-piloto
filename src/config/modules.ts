@@ -9,7 +9,8 @@ export type PlatformPageId =
   | 'engineering'
   | 'operations'
   | 'marketing'
-  | 'central-plano-fim';
+  | 'central-plano-fim'
+  | 'admin-acessos';
 
 export type FinancialModuleId = Exclude<PlatformPageId, 'hub'>;
 
@@ -27,7 +28,8 @@ export interface FinancialModuleConfig {
     | 'Plane'
     | 'HardHat'
     | 'Settings2'
-    | 'Megaphone';
+    | 'Megaphone'
+    | 'ShieldCheck';
 }
 
 export const FINANCIAL_MODULES: FinancialModuleConfig[] = [
@@ -90,5 +92,11 @@ export const FINANCIAL_MODULES: FinancialModuleConfig[] = [
     title: 'Marketing',
     description: 'Campanhas, mídia, fornecedores e retorno dos investimentos.',
     iconName: 'Megaphone',
+  },
+  {
+    id: 'admin-acessos',
+    title: 'Acessos Admin',
+    description: 'Mapeamento de usuários, frequência de uso e páginas acessadas (restrito).',
+    iconName: 'ShieldCheck',
   },
 ];

@@ -126,9 +126,34 @@ export interface EnergyStationRow {
   grossCredit: number;
 }
 
+export interface EnergyPlOpeningRow {
+  leafKey: string;
+  label: string;
+  group: string;
+  empresa: string;
+  pais: string;
+  bgt26: number;
+  act26: number;
+  fct48: number;
+  fct84: number;
+  fct102: number;
+  rows: number;
+}
+
+export interface EnergyScenarioSummary {
+  bgt26: number;
+  act26: number;
+  fct48: number;
+  fct84: number;
+  fct102: number;
+  hasFct102: boolean;
+}
+
 export interface EnergyDashboardData {
   summary: EnergySummary;
+  scenarioSummary: EnergyScenarioSummary;
   monthly: EnergyMonthlyPoint[];
+  plOpenings: EnergyPlOpeningRow[];
   byUf: EnergyUfRow[];
   byCostCenter: EnergyCostCenterRow[];
   byAccount: EnergyAccountRow[];

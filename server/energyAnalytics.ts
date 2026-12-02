@@ -2,6 +2,7 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 
 const DRE_FINAL_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL`';
+const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
 
 const VALID_UFS = [
   'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO',
@@ -65,7 +66,10 @@ function unwrapDate(v: unknown): string {
   return String(v);
 }
 
-function buildEnergyWhereClause(filters: EnergyFilterParams): {
+function buildEnergyWhereClause(
+  filters: EnergyFilterParams,
+  options: { skipTipo?: boolean } = {}
+): {
   whereSql: string;
   params: Record<string, unknown>;
   ufExpr: string;
@@ -73,7 +77,9 @@ function buildEnergyWhereClause(filters: EnergyFilterParams): {
   const ufExpr = filters.ufMode === 'registered' ? UF_REGISTERED_EXPR : UF_CONSOLIDATED_EXPR;
   const conditions: string[] = [
     "UPPER(TRIM(AREA)) = 'ENERGIA'",
-    "UPPER(TRIM(TIPO)) = 'ACTUAL 2026'",
+    options.skipTipo
+      ? "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 4+8', 'FCST 8+4')"
+      : "UPPER(TRIM(TIPO)) = 'ACTUAL 2026'",
   ];
   const params: Record<string, unknown> = {};
 
@@ -155,6 +161,66 @@ function buildEnergyWhereClause(filters: EnergyFilterParams): {
     whereSql: conditions.join(' AND '),
     params,
     ufExpr,
+  };
+}
+
+function buildEnergyExecWhereClause(filters: EnergyFilterParams): {
+  canMatch: boolean;
+  whereSql: string;
+  params: Record<string, unknown>;
+} {
+  const hasDreFinalOnlyFilter =
+    (filters.contrato && filters.contrato !== 'ALL') ||
+    (filters.uf && filters.uf !== 'ALL') ||
+    (filters.estacao && filters.estacao !== 'ALL') ||
+    (filters.fornecedor && filters.fornecedor !== 'ALL') ||
+    (filters.tipoContrato && filters.tipoContrato !== 'ALL');
+
+  if (hasDreFinalOnlyFilter) {
+    return { canMatch: false, whereSql: '1 = 0', params: {} };
+  }
+
+  const conditions: string[] = [
+    "UPPER(TRIM(AREA)) = 'ENERGIA'",
+    "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 4+8', 'FCST 8+4', 'FCST 10+2 BANCO')",
+  ];
+  const params: Record<string, unknown> = {};
+
+  if (filters.anomes && filters.anomes !== 'ALL') {
+    conditions.push('TRIM(anomes) = @anomes');
+    params.anomes = filters.anomes.trim();
+  }
+
+  if (filters.centroCusto && filters.centroCusto !== 'ALL') {
+    if (filters.centroCusto === '__EMPTY__') {
+      conditions.push("NULLIF(TRIM(centro_custo), '') IS NULL");
+    } else {
+      conditions.push('TRIM(centro_custo) = @centroCusto');
+      params.centroCusto = filters.centroCusto.trim();
+    }
+  }
+
+  if (filters.empresa && filters.empresa !== 'ALL') {
+    conditions.push('TRIM(NIVEL_2) = @empresa');
+    params.empresa = filters.empresa.trim();
+  }
+
+  if (filters.search && filters.search.trim()) {
+    conditions.push(`(
+      LOWER(COALESCE(centro_custo, '')) LIKE @searchLike
+      OR LOWER(COALESCE(DESCRICAO_CENTRO_DE_CUSTO, '')) LIKE @searchLike
+      OR LOWER(COALESCE(CLASSIFICACAO_FPA, '')) LIKE @searchLike
+      OR LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE @searchLike
+      OR LOWER(COALESCE(conta_do_razao, '')) LIKE @searchLike
+      OR LOWER(COALESCE(Pais, '')) LIKE @searchLike
+    )`);
+    params.searchLike = `%${filters.search.trim().toLowerCase()}%`;
+  }
+
+  return {
+    canMatch: true,
+    whereSql: conditions.join(' AND '),
+    params,
   };
 }
 
@@ -337,10 +403,16 @@ export async function getEnergyDashboardData(bigquery: BigQuery, filters: Energy
   }
 
   const { whereSql, params, ufExpr } = buildEnergyWhereClause(filters);
+  const { whereSql: whereNoTipo, params: paramsNoTipo } = buildEnergyWhereClause(filters, {
+    skipTipo: true,
+  });
+  const execFilter = buildEnergyExecWhereClause(filters);
 
   const [
     summaryRows,
+    scenarioDreRows,
     monthlyRows,
+    plOpeningRows,
     ufRows,
     ccRows,
     accountRows,
@@ -371,6 +443,17 @@ export async function getEnergyDashboardData(bigquery: BigQuery, filters: Energy
     runBqQuery(
       bigquery,
       `SELECT
+         COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' THEN valor ELSE 0 END), 0) AS bgt26,
+         COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' THEN valor ELSE 0 END), 0) AS act26,
+         COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 4+8' THEN valor ELSE 0 END), 0) AS fct48,
+         COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' THEN valor ELSE 0 END), 0) AS fct84
+       FROM ${DRE_FINAL_TABLE}
+       WHERE ${whereNoTipo}`,
+      paramsNoTipo
+    ),
+    runBqQuery(
+      bigquery,
+      `SELECT
          TRIM(anomes) AS anomes,
          COUNT(*) AS rows_count,
          COALESCE(SUM(valor), 0) AS net_total,
@@ -382,6 +465,30 @@ export async function getEnergyDashboardData(bigquery: BigQuery, filters: Energy
        ORDER BY CAST(SPLIT(anomes, '/')[OFFSET(0)] AS INT64), CAST(SPLIT(anomes, '/')[OFFSET(1)] AS INT64)`,
       params
     ),
+    execFilter.canMatch
+      ? runBqQuery(
+          bigquery,
+          `SELECT
+             COALESCE(NULLIF(TRIM(CLASSIFICACAO_FPA), ''), 'Sem Classificação') AS classificacao,
+             COALESCE(NULLIF(TRIM(NIVEL_2), ''), 'Sem Empresa') AS empresa,
+             CASE
+               WHEN UPPER(TRIM(COALESCE(Pais, 'Brasil'))) IN ('BR', 'BRASIL', '') THEN 'Brasil'
+               WHEN UPPER(TRIM(COALESCE(Pais, ''))) IN ('EUA', 'ESTADOS UNIDOS', 'USA') THEN 'EUA'
+               ELSE TRIM(Pais)
+             END AS pais,
+             COUNT(*) AS rows_count,
+             COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' THEN valor ELSE 0 END), 0) AS bgt26,
+             COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' THEN valor ELSE 0 END), 0) AS act26,
+             COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 4+8' THEN valor ELSE 0 END), 0) AS fct48,
+             COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' THEN valor ELSE 0 END), 0) AS fct84,
+             COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' THEN valor ELSE 0 END), 0) AS fct102
+           FROM ${DRE_EXEC_TABLE}
+           WHERE ${execFilter.whereSql}
+           GROUP BY 1, 2, 3
+           ORDER BY ABS(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' THEN valor ELSE 0 END)) + ABS(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' THEN valor ELSE 0 END)) + ABS(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' THEN valor ELSE 0 END)) DESC`,
+          execFilter.params
+        )
+      : Promise.resolve([]),
     runBqQuery(
       bigquery,
       `SELECT
@@ -494,6 +601,8 @@ export async function getEnergyDashboardData(bigquery: BigQuery, filters: Energy
   ]);
 
   const s = summaryRows[0] || {};
+  const sc = scenarioDreRows[0] || {};
+  const fct102Sum = plOpeningRows.reduce((acc, r) => acc + numVal(r.fct102), 0);
   const data = {
     summary: {
       totalRows: intVal(s.total_rows),
@@ -510,6 +619,14 @@ export async function getEnergyDashboardData(bigquery: BigQuery, filters: Energy
       rowsWithRegisteredUf: intVal(s.rows_with_registered_uf),
       valueWithContract: numVal(s.value_with_contract),
     },
+    scenarioSummary: {
+      bgt26: numVal(sc.bgt26),
+      act26: numVal(sc.act26),
+      fct48: numVal(sc.fct48),
+      fct84: numVal(sc.fct84),
+      fct102: fct102Sum,
+      hasFct102: execFilter.canMatch,
+    },
     monthly: monthlyRows.map((r) => ({
       anomes: String(r.anomes),
       rows: intVal(r.rows_count),
@@ -517,6 +634,24 @@ export async function getEnergyDashboardData(bigquery: BigQuery, filters: Energy
       grossCost: numVal(r.gross_cost),
       grossCredit: numVal(r.gross_credit),
     })),
+    plOpenings: plOpeningRows.map((r) => {
+      const classificacao = fixMojibake(r.classificacao) || 'Sem Classificação';
+      const empresa = fixMojibake(r.empresa) || 'Sem Empresa';
+      const pais = fixMojibake(r.pais) || 'Brasil';
+      return {
+        leafKey: `${empresa}::${pais}`,
+        label: pais === 'Brasil' ? `${empresa} · Brasil` : `${empresa} · ${pais}`,
+        group: classificacao,
+        empresa,
+        pais,
+        bgt26: numVal(r.bgt26),
+        act26: numVal(r.act26),
+        fct48: numVal(r.fct48),
+        fct84: numVal(r.fct84),
+        fct102: numVal(r.fct102),
+        rows: intVal(r.rows_count),
+      };
+    }),
     byUf: ufRows.map((r) => ({
       uf: String(r.uf),
       rows: intVal(r.rows_count),

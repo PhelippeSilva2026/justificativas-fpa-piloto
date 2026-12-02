@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Clock, Menu } from 'lucide-react';
+import { ChevronRight, Clock, Menu, UserCheck } from 'lucide-react';
 import { FINANCIAL_MODULES, FinancialModuleId, PlatformPageId } from '../../config/modules';
 import { ModuleMenu } from '../ModuleMenu';
+import { getSavedUserIdentity, IDENTITY_UPDATED_EVENT } from '../../utils/accessTracker';
 
 interface PlatformShellProps {
   activePage: PlatformPageId;
@@ -18,7 +19,19 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+  const [identifiedUser, setIdentifiedUser] = useState<string>(() => getSavedUserIdentity());
   const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<string>).detail;
+      if (typeof detail === 'string') {
+        setIdentifiedUser(detail);
+      }
+    };
+    window.addEventListener(IDENTITY_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(IDENTITY_UPDATED_EVENT, onUpdated);
+  }, []);
 
   const clearCloseTimer = () => {
     if (closeTimerRef.current !== null) {
@@ -157,7 +170,13 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
         className="relative flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto bg-[#F3F4F6]"
       >
         <div className="relative z-10 flex-1 w-full px-5 sm:px-7 lg:pl-12 lg:pr-8 pt-3.5 pb-5 flex flex-col min-h-0">
-          <div className="w-full flex justify-end mb-2.5 shrink-0">
+          <div className="w-full flex flex-wrap items-center justify-end gap-4 mb-2.5 shrink-0">
+            {identifiedUser && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E3A32] bg-white border border-[#D5DCD2] px-2.5 py-1 rounded-lg">
+                <UserCheck className="w-3.5 h-3.5 text-[#1E5C46] shrink-0" />
+                <span className="truncate max-w-[220px]">{identifiedUser}</span>
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#3F3F46] tracking-tight">
               <Clock className="w-3.5 h-3.5 text-[#52525B] shrink-0" />
               <span>Atualização automática diária às 10h e às 14h</span>

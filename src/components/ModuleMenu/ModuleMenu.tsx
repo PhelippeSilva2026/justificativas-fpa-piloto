@@ -1,7 +1,12 @@
-import React from 'react';
-import { Home, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Home, UserCheck, X } from 'lucide-react';
 import { FinancialModuleConfig, FinancialModuleId, PlatformPageId } from '../../config/modules';
 import { ModuleCard } from '../ModuleCard';
+import {
+  getSavedUserIdentity,
+  IDENTITY_UPDATED_EVENT,
+  syncVisitorIdentityToServer,
+} from '../../utils/accessTracker';
 
 interface ModuleMenuProps {
   modules: FinancialModuleConfig[];
@@ -19,6 +24,22 @@ export const ModuleMenu: React.FC<ModuleMenuProps> = ({
   onCloseMobile,
 }) => {
   const isHomeActive = activePage === 'hub';
+  const [identityInput, setIdentityInput] = useState<string>(() => getSavedUserIdentity());
+  const [editingIdentity, setEditingIdentity] = useState<boolean>(false);
+
+  useEffect(() => {
+    const syncListener = (ev: Event) => {
+      const detail = (ev as CustomEvent<string>).detail;
+      if (typeof detail === 'string') {
+        setIdentityInput(detail);
+      }
+    };
+    window.addEventListener(IDENTITY_UPDATED_EVENT, syncListener);
+    return () => window.removeEventListener(IDENTITY_UPDATED_EVENT, syncListener);
+  }, []);
+
+  const areaModules = modules.filter((m) => m.id !== 'admin-acessos');
+  const adminModule = modules.find((m) => m.id === 'admin-acessos');
 
   const handleHomeClick = () => {
     onSelectHome();
@@ -28,6 +49,16 @@ export const ModuleMenu: React.FC<ModuleMenuProps> = ({
   const handleModuleClick = (moduleId: FinancialModuleId) => {
     onSelectModule(moduleId);
     onCloseMobile?.();
+  };
+
+  const handleSaveIdentity = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = identityInput.trim();
+    if (cleaned) {
+      void syncVisitorIdentityToServer(cleaned);
+    }
+    setIdentityInput(cleaned);
+    setEditingIdentity(false);
   };
 
   return (
@@ -101,7 +132,7 @@ export const ModuleMenu: React.FC<ModuleMenuProps> = ({
         </button>
       </div>
 
-      {/* Navegação limpa em paleta neutra: Início + 9 módulos (15px, botões maiores) */}
+      {/* Navegação limpa em paleta neutra */}
       <nav
         className="relative z-10 flex-1 overflow-y-auto px-3 py-4 space-y-1.5"
         aria-label="Menu de módulos da Plataforma Financeira"
@@ -129,7 +160,7 @@ export const ModuleMenu: React.FC<ModuleMenuProps> = ({
         <div className="border-t border-white/10 my-2.5" />
 
         <div className="space-y-1.5">
-          {modules.map((mod) => (
+          {areaModules.map((mod) => (
             <ModuleCard
               key={mod.id}
               module={mod}
@@ -138,7 +169,64 @@ export const ModuleMenu: React.FC<ModuleMenuProps> = ({
             />
           ))}
         </div>
+
+        {adminModule && (
+          <>
+            <div className="border-t border-white/10 my-2.5" />
+            <ModuleCard
+              module={adminModule}
+              isSelected={activePage === adminModule.id}
+              onSelect={handleModuleClick}
+            />
+          </>
+        )}
       </nav>
+
+      {/* Identificação opcional do usuário no portal */}
+      <div className="relative z-10 px-3.5 py-3 border-t border-white/10 bg-black/20">
+        {editingIdentity ? (
+          <form onSubmit={handleSaveIdentity} className="space-y-1.5">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+              Seu nome ou e-mail
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={identityInput}
+                onChange={(e) => setIdentityInput(e.target.value)}
+                placeholder="ex: nome@vtal.com"
+                maxLength={120}
+                autoFocus
+                className="flex-1 min-w-0 h-8 rounded-lg bg-white/10 border border-white/20 px-2.5 text-xs text-white placeholder:text-neutral-400 outline-none focus:border-white/50"
+              />
+              <button
+                type="submit"
+                aria-label="Salvar identificação"
+                className="h-8 w-8 rounded-lg bg-[#315F52] hover:bg-[#3D7565] text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditingIdentity(true)}
+            className="w-full flex items-center gap-2.5 text-left rounded-lg px-2 py-1.5 hover:bg-white/[0.06] transition-colors cursor-pointer"
+            title="Clique para informar seu nome ou e-mail"
+          >
+            <UserCheck className="w-4 h-4 text-neutral-400 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold">
+                Identificação
+              </p>
+              <p className="text-xs text-neutral-200 font-medium truncate">
+                {identityInput || 'Informar nome / e-mail'}
+              </p>
+            </div>
+          </button>
+        )}
+      </div>
     </aside>
   );
 };

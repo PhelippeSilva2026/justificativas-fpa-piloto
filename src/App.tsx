@@ -10,9 +10,11 @@ import { exportToPowerPoint } from './utils/pptxExport';
 import { calculateDREFromRaw, convertGcpRowsToWorkbook } from './utils/gcpConnector';
 import { COMPANIES, getCompanyWorkbook, getCompanySampleJustifications } from './utils/companyConfigs';
 import { isWithinReconciliationTolerance } from './utils/formatters';
-import { FinancialModuleId, PlatformPageId } from './config/modules';
+import { FinancialModuleId, FINANCIAL_MODULES, PlatformPageId } from './config/modules';
+import { trackPageAccess } from './utils/accessTracker';
 import { PlatformPageRouter } from './components/PlatformPageRouter';
 import { DatabaseUpdatingNotice } from './components/DatabaseUpdatingNotice';
+import { UserIdentityGate } from './components/UserIdentityGate';
 import { Navbar } from './components/Navbar';
 import { OrganizationFilterCard } from './components/OrganizationFilterCard';
 import { SelectionCard } from './components/SelectionCard';
@@ -337,6 +339,29 @@ export default function App() {
   useEffect(() => {
     loadAllFromGcp(false);
   }, []);
+
+  // Registra silenciosamente a página/empresa acessada para o painel de monitoramento Admin
+  useEffect(() => {
+    if (activeCompany) {
+      const shortName = COMPANIES[activeCompany]?.shortName || activeCompany.toUpperCase();
+      void trackPageAccess({
+        pageId: `closing:${activeCompany}`,
+        pageLabel: `Fechamento · ${shortName}`,
+        companyId: activeCompany,
+      });
+      return;
+    }
+
+    const moduleTitle =
+      activePage === 'hub'
+        ? 'Início'
+        : FINANCIAL_MODULES.find((m) => m.id === activePage)?.title || activePage;
+
+    void trackPageAccess({
+      pageId: activePage,
+      pageLabel: moduleTitle,
+    });
+  }, [activeCompany, activePage]);
 
   // Mantém cada empresa ligada ao respectivo recorte real do BigQuery (ou vazio se não carregou).
   useEffect(() => {
@@ -1012,6 +1037,7 @@ export default function App() {
   if (!activeCompany) {
     return (
       <>
+        <UserIdentityGate />
         <PlatformPageRouter
           activePage={activePage}
           savedCounts={savedCounts}
@@ -1047,6 +1073,7 @@ export default function App() {
 
   return (
     <div className={`min-h-screen flex flex-col font-sans ${activeCompany === 'nio' ? 'bg-[#F6F2EE] text-[#192B1C]' : 'bg-[#F3F3F3] text-[#252525]'}`}>
+      <UserIdentityGate />
       {/* HEADER EXECUTIVO COM TROCA DE EMPRESA E RETORNO AO PORTAL */}
       <Navbar
         workbook={workbook}

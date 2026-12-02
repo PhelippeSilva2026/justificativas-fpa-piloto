@@ -64,6 +64,24 @@ import {
   startCapexCsvExportJob,
   type CapexCustomQueryParams,
 } from './server/capexAnalytics';
+import {
+  buildAccessLogsCsv,
+  changeAdminPassword,
+  checkAndRecordAuthRateLimit,
+  clearAuthRateLimit,
+  extractClientIp,
+  flushAccessAnalyticsNow,
+  getAccessAnalyticsSummary,
+  getAdminAuthStatus,
+  getWhoAmI,
+  identifyVisitorByVisitorId,
+  initAccessAnalytics,
+  issueAdminToken,
+  recordAccessEvent,
+  setupInitialAdminPassword,
+  verifyAdminBearerToken,
+  verifyAdminPassword,
+} from './server/accessAnalytics';
 
 dotenv.config();
 EventEmitter.defaultMaxListeners = 100;
@@ -2962,6 +2980,150 @@ app.post('/api/capex/export', async (req: Request, res: Response) => {
   }
 });
 
+// -------------------------------------------------------------
+// Monitoramento de Acessos e Autenticação Admin
+// -------------------------------------------------------------
+const requireAdminAuth = (req: Request, res: Response, next: () => void) => {
+  if (!verifyAdminBearerToken(req.headers.authorization)) {
+    return res.status(401).json({
+      success: false,
+      message: 'Acesso não autorizado. Autentique-se como Administrador.',
+    });
+  }
+  next();
+};
+
+app.post('/api/analytics/track', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const result = await recordAccessEvent(req, body);
+    return res.json({ success: true, recorded: result.recorded });
+  } catch (err) {
+    console.warn('[Analytics Track] Falha silenciosa:', (err as Error).message);
+    return res.json({ success: false });
+  }
+});
+
+app.get('/api/analytics/whoami', async (req: Request, res: Response) => {
+  try {
+    const visitorId = String(req.query.visitorId || '').trim();
+    const info = await getWhoAmI(req, visitorId);
+    return res.json({ success: true, ...info });
+  } catch {
+    return res.json({ success: true, ssoUser: null, knownUser: null });
+  }
+});
+
+app.post('/api/analytics/identify', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as { visitorId?: unknown; userIdentifier?: unknown };
+    const result = await identifyVisitorByVisitorId({
+      visitorId: String(body.visitorId || ''),
+      userIdentifier: String(body.userIdentifier || ''),
+    });
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: (err as Error).message });
+  }
+});
+
+app.get('/api/admin/auth/status', async (_req: Request, res: Response) => {
+  try {
+    await initAccessAnalytics({
+      getStorage: () => getStorageClient({ projectId: process.env.GCP_PROJECT_ID || 'vtal-fpea-prd' }),
+      getBucketName: sharedJustificationsBucket,
+    });
+    return res.json({ success: true, ...getAdminAuthStatus() });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: (err as Error).message });
+  }
+});
+
+app.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
+  try {
+    const password = String((req.body as { password?: unknown })?.password || '');
+    const session = await setupInitialAdminPassword(password);
+    return res.json({ success: true, ...session });
+  } catch (err) {
+    const statusCode = (err as { statusCode?: number }).statusCode || 400;
+    return res.status(statusCode).json({ success: false, message: (err as Error).message });
+  }
+});
+
+app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
+  const clientIp = extractClientIp(req);
+  const rateCheck = checkAndRecordAuthRateLimit(clientIp, false);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({
+      success: false,
+      message: `Muitas tentativas incorretas. Aguarde ${rateCheck.retryAfterSec}s e tente novamente.`,
+    });
+  }
+
+  try {
+    const status = getAdminAuthStatus();
+    if (status.needsInitialSetup) {
+      return res.status(400).json({
+        success: false,
+        message: 'Defina primeiro a senha de Administrador.',
+      });
+    }
+
+    const password = String((req.body as { password?: unknown })?.password || '');
+    const isValid = await verifyAdminPassword(password);
+    if (!isValid) {
+      checkAndRecordAuthRateLimit(clientIp, true);
+      return res.status(401).json({
+        success: false,
+        message: 'Senha de Administrador incorreta.',
+      });
+    }
+
+    clearAuthRateLimit(clientIp);
+    const session = issueAdminToken();
+    return res.json({ success: true, ...session });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: (err as Error).message });
+  }
+});
+
+app.post('/api/admin/auth/change-password', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as { currentPassword?: unknown; newPassword?: unknown };
+    await changeAdminPassword(String(body.currentPassword || ''), String(body.newPassword || ''));
+    return res.json({ success: true, message: 'Senha atualizada com sucesso.' });
+  } catch (err) {
+    const statusCode = (err as { statusCode?: number }).statusCode || 400;
+    return res.status(statusCode).json({ success: false, message: (err as Error).message });
+  }
+});
+
+app.get('/api/admin/access-summary', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const daysRaw = Number.parseInt(String(req.query.days || '0'), 10);
+    const days = Number.isFinite(daysRaw) && daysRaw > 0 ? daysRaw : 0;
+    const search = String(req.query.search || '').trim();
+    const summary = await getAccessAnalyticsSummary({ days, search });
+    return res.json({ success: true, summary });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: (err as Error).message });
+  }
+});
+
+app.get('/api/admin/access-export-csv', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const daysRaw = Number.parseInt(String(req.query.days || '0'), 10);
+    const days = Number.isFinite(daysRaw) && daysRaw > 0 ? daysRaw : 0;
+    const search = String(req.query.search || '').trim();
+    const csv = await buildAccessLogsCsv({ days, search });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="Acessos_Plataforma_Financeira.csv"');
+    return res.send(csv);
+  } catch (err) {
+    return res.status(500).json({ success: false, message: (err as Error).message });
+  }
+});
+
 // Iniciar servidor em desenvolvimento com Vite middlewares ou produção
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
@@ -2981,7 +3143,12 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[NIO Fibra DRE Server] Rodando na porta ${PORT} (${isProd ? 'produção' : 'desenvolvimento'})`);
-    // Pré-aquece o cache do BigQuery e das justificativas históricas do GCS em background
+    // Inicializa monitoramento de acessos + pré-aquece caches em background
+    initAccessAnalytics({
+      getStorage: () => getStorageClient({ projectId: process.env.GCP_PROJECT_ID || 'vtal-fpea-prd' }),
+      getBucketName: sharedJustificationsBucket,
+    }).catch((err) => console.warn('[Init AccessAnalytics]', err));
+
     setTimeout(() => {
       fetchBigQueryAutoLoadData().catch((err) => console.warn('[Pre-warm BigQuery]', err));
       (['nio', 'vtal', 'tecto'] as const).forEach((cid) => {
@@ -2989,6 +3156,12 @@ async function startServer() {
       });
     }, 150);
   });
+
+  const gracefulFlush = () => {
+    flushAccessAnalyticsNow().finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', gracefulFlush);
+  process.once('SIGINT', gracefulFlush);
 }
 
 startServer();

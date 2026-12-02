@@ -31,7 +31,7 @@ interface RealEstateExcelViewProps {
 }
 
 type ExcelSubTab = 'analise' | 'base_pl';
-type PlBlockFocus = 'all' | 'bgt' | 'fct' | 'act_fct' | 'totals';
+type PlBlockFocus = 'all' | 'bgt' | 'fct' | 'fct102' | 'act_fct' | 'totals';
 
 const CUTOFF_OPTIONS = [
   { value: 8, label: 'Ago/26 (8m ACT + 4m FCT)' },
@@ -314,6 +314,7 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
 
   const showBgt = blockFocus === 'all' || blockFocus === 'bgt';
   const showFct = blockFocus === 'all' || blockFocus === 'fct';
+  const showFct102 = blockFocus === 'all' || blockFocus === 'fct102';
   const showActFct = blockFocus === 'all' || blockFocus === 'act_fct';
   const showTotals = blockFocus === 'all' || blockFocus === 'totals';
 
@@ -346,7 +347,7 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
               }`}
             >
               <Table2 className="w-3.5 h-3.5" />
-              <span>Aba 2 · Base P&amp;L (BGT · FCT 8+4 · ACT+FCT)</span>
+              <span>Aba 2 · Base P&amp;L (BGT · FCT 8+4 · FCST 10+2 · ACT+FCT)</span>
             </button>
           </div>
 
@@ -526,6 +527,7 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
                   { id: 'act_fct', label: 'ACT + FCT (M+2)' },
                   { id: 'bgt', label: 'BGT 26' },
                   { id: 'fct', label: 'FCT 8+4' },
+                  { id: 'fct102', label: 'FCST 10+2' },
                   { id: 'totals', label: 'Totalizadores YTD / FY' },
                 ] as const
               ).map((b) => (
@@ -571,6 +573,14 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
                       className="py-1.5 px-2 text-center bg-[#3D6F61] border-r border-[#558A7B]"
                     >
                       FCT 8+4 (Forecast 8+4)
+                    </th>
+                  )}
+                  {showFct102 && (
+                    <th
+                      colSpan={13}
+                      className="py-1.5 px-2 text-center bg-[#2E5B4E] border-r border-[#467768]"
+                    >
+                      FCST 10+2
                     </th>
                   )}
                   {showActFct && (
@@ -619,6 +629,19 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
                         </th>
                       ))}
                       <th className="py-1.5 px-2 text-right bg-[#315F52] border-r border-[#558A7B] whitespace-nowrap">
+                        FY 26
+                      </th>
+                    </>
+                  )}
+
+                  {showFct102 && (
+                    <>
+                      {data.months.map((m) => (
+                        <th key={`fct102-h-${m}`} className="py-1.5 px-2 text-right whitespace-nowrap">
+                          {formatAnomesLabel(m)}
+                        </th>
+                      ))}
+                      <th className="py-1.5 px-2 text-right bg-[#274D42] border-r border-[#467768] whitespace-nowrap">
                         FY 26
                       </th>
                     </>
@@ -740,6 +763,22 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
                             ))}
                             <td className="py-2 px-2 text-right tabular-nums font-extrabold border-r border-[#D5DCD2] whitespace-nowrap">
                               {fmtPl(row.fctFy)}
+                            </td>
+                          </>
+                        )}
+
+                        {showFct102 && (
+                          <>
+                            {(row.fct102 ?? data.months.map(() => 0)).map((val, i) => (
+                              <td
+                                key={`${row.id}-fct102-${i}`}
+                                className="py-2 px-2 text-right tabular-nums whitespace-nowrap"
+                              >
+                                {fmtPl(val)}
+                              </td>
+                            ))}
+                            <td className="py-2 px-2 text-right tabular-nums font-extrabold border-r border-[#D5DCD2] whitespace-nowrap">
+                              {fmtPl(row.fct102Fy ?? 0)}
                             </td>
                           </>
                         )}

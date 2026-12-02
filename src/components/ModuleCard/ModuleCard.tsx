@@ -10,6 +10,7 @@ import {
   HardHat,
   Settings2,
   Megaphone,
+  ShieldCheck,
 } from 'lucide-react';
 import { FinancialModuleConfig } from '../../config/modules';
 
@@ -24,6 +25,7 @@ const ICON_MAP: Record<FinancialModuleConfig['iconName'], React.ComponentType<{ 
   HardHat,
   Settings2,
   Megaphone,
+  ShieldCheck,
 };
 
 interface ModuleCardProps {

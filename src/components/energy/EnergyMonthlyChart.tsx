@@ -83,7 +83,7 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
           Sem lançamentos mensais para os filtros atuais.
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-2.5 items-end pt-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2 items-end pt-2">
           {monthly.map((m) => {
             const costH = Math.max(6, Math.round((Math.abs(m.grossCost) / maxMagnitude) * 112));
             const creditH = m.grossCredit > 0 ? Math.max(6, Math.round((m.grossCredit / maxMagnitude) * 112)) : 0;
@@ -96,7 +96,7 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
                 onMouseEnter={() => setHoveredMonth(m)}
                 onMouseLeave={() => setHoveredMonth(null)}
                 onClick={() => onSelectMonth(isSelected ? 'ALL' : m.anomes)}
-                className={`group flex flex-col items-center p-2.5 rounded-xl border transition-all cursor-pointer ${
+                className={`group flex flex-col items-center p-2 rounded-xl border transition-all cursor-pointer ${
                   isSelected
                     ? 'border-[#315F52] bg-[#EBF2EE] ring-1 ring-[#315F52]'
                     : 'border-transparent hover:border-[#D5DCD2] hover:bg-[#FAFBF9]'

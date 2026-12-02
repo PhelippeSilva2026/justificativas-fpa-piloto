@@ -3,6 +3,47 @@ import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
 
 const DRE_FINAL_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL`';
+const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
+
+const PL_LEAF_EXEC_EXPR = `
+  CASE
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('REAL ESTATE - VENDA DE PRÉDIOS', 'REAL ESTATE - VENDA DE PREDIOS')
+      THEN 'rev_venda_predios'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'REAL ESTATE REVENUE'
+      OR (UPPER(TRIM(NIVEL_1)) LIKE '%NET REVENUE%' AND UPPER(TRIM(AREA)) = 'REAL ESTATE')
+      THEN CASE
+        WHEN LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%equity%'
+          THEN 'rev_outras'
+        ELSE 'rev_locacoes'
+      END
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'PDD V.TAL' OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%PDD%'
+      THEN 'pdd_projetada'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'FINANÇAS - CONSULTORIAS' THEN 'ovh_consultoria'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'BPO' THEN 'ovh_bpo'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('FINANÇAS - VIAGENS', 'FINANÇAS - SEGUROS', 'FINANÇAS - OTHER', 'TAX - OTHER TAX EXPENSES')
+      THEN 'ovh_others'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'INTERNATIONAL CONNECTIVITY - REAL ESTATE'
+      OR UPPER(TRIM(COALESCE(Pais, 'Brasil'))) NOT IN ('BRASIL', 'BR', '')
+      THEN 'ex_brasil'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%SERV. PÚB%'
+      OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%LOGÍSTICA%'
+      THEN 'util_agua'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('RE OPEX - MAINTENANCE', 'FACILITIES OPEX')
+      THEN 'fac_manutencao'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - CLEANING'
+      THEN 'fac_limpeza'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - IFRS16'
+      OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%IFRS%'
+      THEN 'rentals_ifrs16'
+    WHEN UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%IPTU%'
+      OR UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('TAX - OTHER TAX REAL ESTATE', 'RE OPEX - RENTALS - IPTU')
+      OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%TAXAS%'
+      THEN 'rentals_iptu'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'MOBILE SOLUTIONS - REAL ESTATE'
+      THEN 'rentals_demais'
+    ELSE 'rentals_tec'
+  END
+`;
 
 const VALID_UFS = [
   'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO',
@@ -201,6 +242,72 @@ function buildRealEstateWhereClause(
     whereSql: conditions.join(' AND '),
     params,
     ufExpr,
+  };
+}
+
+function buildRealEstateExecWhereClause(filters: RealEstateFilterParams): {
+  canMatch: boolean;
+  whereSql: string;
+  params: Record<string, unknown>;
+} {
+  const hasDreFinalOnlyFilter =
+    (filters.contrato && filters.contrato !== 'ALL') ||
+    (filters.uf && filters.uf !== 'ALL') ||
+    (filters.estacao && filters.estacao !== 'ALL') ||
+    (filters.fornecedor && filters.fornecedor !== 'ALL') ||
+    (filters.tipoOperacao && filters.tipoOperacao !== 'ALL') ||
+    (filters.tipoRe && filters.tipoRe !== 'ALL');
+
+  if (hasDreFinalOnlyFilter) {
+    return { canMatch: false, whereSql: '1 = 0', params: {} };
+  }
+
+  const conditions: string[] = [
+    "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
+    "UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'",
+  ];
+  const params: Record<string, unknown> = {};
+
+  if (filters.anomes && filters.anomes !== 'ALL') {
+    conditions.push('TRIM(anomes) = @anomes');
+    params.anomes = filters.anomes.trim();
+  }
+
+  if (filters.centroCusto && filters.centroCusto !== 'ALL') {
+    if (filters.centroCusto === '__EMPTY__') {
+      conditions.push("NULLIF(TRIM(centro_custo), '') IS NULL");
+    } else {
+      conditions.push('TRIM(centro_custo) = @centroCusto');
+      params.centroCusto = filters.centroCusto.trim();
+    }
+  }
+
+  if (filters.pais && filters.pais !== 'ALL') {
+    conditions.push(`(${COUNTRY_NORM_EXPR}) = @pais`);
+    params.pais = filters.pais.trim();
+  }
+
+  if (filters.classificacao && filters.classificacao !== 'ALL') {
+    conditions.push('TRIM(CLASSIFICACAO_FPA) = @classificacao');
+    params.classificacao = filters.classificacao.trim();
+  }
+
+  if (filters.search && filters.search.trim()) {
+    conditions.push(`(
+      LOWER(COALESCE(centro_custo, '')) LIKE @searchLike
+      OR LOWER(COALESCE(DESCRICAO_CENTRO_DE_CUSTO, '')) LIKE @searchLike
+      OR LOWER(COALESCE(CLASSIFICACAO_FPA, '')) LIKE @searchLike
+      OR LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE @searchLike
+      OR LOWER(COALESCE(conta_do_razao, '')) LIKE @searchLike
+      OR LOWER(COALESCE(Pais, '')) LIKE @searchLike
+    )`);
+    params.searchLike = `%${filters.search.trim().toLowerCase()}%`;
+  }
+
+  return {
+    canMatch: true,
+    whereSql: conditions.join(' AND '),
+    params,
   };
 }
 
@@ -488,10 +595,13 @@ export async function getRealEstateDashboardData(
     END
   `;
 
+  const execFct102Filter = buildRealEstateExecWhereClause(filters);
+
   const [
     summaryRows,
     monthlyRows,
     plOpeningRows,
+    plFct102Rows,
     buildingSaleRows,
     ufRows,
     countryRows,
@@ -551,6 +661,19 @@ export async function getRealEstateDashboardData(
        GROUP BY 1`,
       paramsNoTipo
     ),
+    execFct102Filter.canMatch
+      ? runBqQuery(
+          bigquery,
+          `SELECT
+             (${PL_LEAF_EXEC_EXPR}) AS leaf_key,
+             COUNT(*) AS rows_count,
+             COALESCE(SUM(valor), 0) AS fct102
+           FROM ${DRE_EXEC_TABLE}
+           WHERE ${execFct102Filter.whereSql}
+           GROUP BY 1`,
+          execFct102Filter.params
+        )
+      : Promise.resolve([]),
     runBqQuery(
       bigquery,
       `SELECT
@@ -778,24 +901,95 @@ export async function getRealEstateDashboardData(
         ovh_bpo: { label: 'Overhead — BPO', group: 'Overhead', order: 18 },
         ovh_others: { label: 'Overhead — Demais', group: 'Overhead', order: 19 },
       };
-      return plOpeningRows
-        .map((r) => {
-          const leafKey = String(r.leaf_key || 'rentals_tec');
+      const fct102Map = new Map<string, { val: number; rows: number }>();
+      for (const r of plFct102Rows) {
+        const leafKey = String(r.leaf_key || 'rentals_tec');
+        const prev = fct102Map.get(leafKey) || { val: 0, rows: 0 };
+        prev.val += numVal(r.fct102);
+        prev.rows += intVal(r.rows_count);
+        fct102Map.set(leafKey, prev);
+      }
+
+      const mergedMap = new Map<
+        string,
+        {
+          leafKey: string;
+          label: string;
+          group: string;
+          order: number;
+          bgt26: number;
+          act26: number;
+          fct84: number;
+          fct48: number;
+          fct102: number;
+          rows: number;
+        }
+      >();
+
+      for (const r of plOpeningRows) {
+        const leafKey = String(r.leaf_key || 'rentals_tec');
+        const m = meta[leafKey] || { label: leafKey, group: 'Real Estate', order: 99 };
+        const f102 = fct102Map.get(leafKey);
+        mergedMap.set(leafKey, {
+          leafKey,
+          label: m.label,
+          group: m.group,
+          order: m.order,
+          bgt26: numVal(r.bgt26),
+          act26: numVal(r.act26),
+          fct84: numVal(r.fct84),
+          fct48: numVal(r.fct48),
+          fct102: f102 ? f102.val : 0,
+          rows: intVal(r.rows_count),
+        });
+      }
+
+      for (const [leafKey, f102] of fct102Map.entries()) {
+        if (!mergedMap.has(leafKey)) {
           const m = meta[leafKey] || { label: leafKey, group: 'Real Estate', order: 99 };
-          return {
+          mergedMap.set(leafKey, {
             leafKey,
             label: m.label,
             group: m.group,
             order: m.order,
-            bgt26: numVal(r.bgt26),
-            act26: numVal(r.act26),
-            fct84: numVal(r.fct84),
-            fct48: numVal(r.fct48),
-            rows: intVal(r.rows_count),
-          };
-        })
+            bgt26: 0,
+            act26: 0,
+            fct84: 0,
+            fct48: 0,
+            fct102: f102.val,
+            rows: f102.rows,
+          });
+        }
+      }
+
+      const sortedOpenings = Array.from(mergedMap.values())
         .sort((a, b) => a.order - b.order)
         .map(({ order: _order, ...rest }) => rest);
+      return sortedOpenings;
+    })(),
+    scenarioSummary: (() => {
+      let bgt26 = 0;
+      let act26 = 0;
+      let fct48 = 0;
+      let fct84 = 0;
+      let fct102 = 0;
+      for (const r of plOpeningRows) {
+        bgt26 += numVal(r.bgt26);
+        act26 += numVal(r.act26);
+        fct48 += numVal(r.fct48);
+        fct84 += numVal(r.fct84);
+      }
+      for (const r of plFct102Rows) {
+        fct102 += numVal(r.fct102);
+      }
+      return {
+        bgt26,
+        act26,
+        fct48,
+        fct84,
+        fct102,
+        hasFct102: execFct102Filter.canMatch,
+      };
     })(),
     buildingSales: buildingSaleRows.map((r) => ({
       imovel: fixMojibake(r.imovel) || 'Imóvel V.tal',
@@ -1235,6 +1429,8 @@ export interface PlRowComputed {
   bgtFy: number;
   fct: number[]; // 12 months (FCT 8+4)
   fctFy: number;
+  fct102: number[]; // 12 months (FCST 10+2 BANCO)
+  fct102Fy: number;
   actFct: number[]; // 1..cutoff from ACTUAL 2026, cutoff+1..12 from Fcst 8+4
   actFctFy: number;
   act25: number[]; // 12 months Actual 2025
@@ -1550,17 +1746,36 @@ export async function getRealEstateExcelModelData(
     GROUP BY 1, 2, 3
   `;
 
-  const rawRows = await runBqQuery(bigquery, sql);
+  const execFct102Sql = `
+    SELECT
+      SAFE_CAST(SPLIT(TRIM(anomes), '/')[SAFE_OFFSET(1)] AS INT64) AS month_num,
+      (${PL_LEAF_EXEC_EXPR}) AS leaf_key,
+      COALESCE(SUM(valor), 0) AS total_valor
+    FROM ${DRE_EXEC_TABLE}
+    WHERE ${scopeWhere}
+      AND UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'
+      AND NULLIF(TRIM(anomes), '') IS NOT NULL
+    GROUP BY 1, 2
+  `;
+
+  const [rawRows, execFct102Rows] = await Promise.all([
+    runBqQuery(bigquery, sql),
+    runBqQuery(bigquery, execFct102Sql),
+  ]);
 
   // Acumuladores por leaf_key -> [12 meses]
   const empty12 = () => new Array<number>(12).fill(0);
-  const buckets: Record<string, { bgt: number[]; fct: number[]; act26: number[]; act25: number[] }> = {};
+  const buckets: Record<
+    string,
+    { bgt: number[]; fct: number[]; fct102: number[]; act26: number[]; act25: number[] }
+  > = {};
 
   for (const def of PL_ROW_DEFS) {
     if (def.leafKey) {
       buckets[def.leafKey] = {
         bgt: empty12(),
         fct: empty12(),
+        fct102: empty12(),
         act26: empty12(),
         act25: empty12(),
       };
@@ -1578,6 +1793,14 @@ export async function getRealEstateExcelModelData(
     else if (tipoGrupo === 'FCT84') buckets[leaf].fct[idx] += val;
     else if (tipoGrupo === 'ACT26') buckets[leaf].act26[idx] += val;
     else if (tipoGrupo === 'ACT25') buckets[leaf].act25[idx] += val;
+  }
+
+  for (const r of execFct102Rows) {
+    const m = intVal(r.month_num);
+    const leaf = String(r.leaf_key || '') as PlLeafKey;
+    const val = numVal(r.total_valor);
+    if (m < 1 || m > 12 || !buckets[leaf]) continue;
+    buckets[leaf].fct102[m - 1] += val;
   }
 
   const rowMap = new Map<string, PlRowComputed>();
@@ -1599,6 +1822,7 @@ export async function getRealEstateExcelModelData(
 
     const bgtFy = sumArr(b.bgt);
     const fctFy = sumArr(b.fct);
+    const fct102Fy = sumArr(b.fct102);
     const actFctFy = sumArr(actFct);
     const act25Fy = sumArr(b.act25);
 
@@ -1620,6 +1844,8 @@ export async function getRealEstateExcelModelData(
       bgtFy,
       fct: b.fct,
       fctFy,
+      fct102: b.fct102,
+      fct102Fy,
       actFct,
       actFctFy,
       act25: b.act25,
@@ -1644,6 +1870,7 @@ export async function getRealEstateExcelModelData(
 
     const bgt = empty12();
     const fct = empty12();
+    const fct102 = empty12();
     const actFct = empty12();
     const act25 = empty12();
 
@@ -1653,6 +1880,7 @@ export async function getRealEstateExcelModelData(
       for (let i = 0; i < 12; i++) {
         bgt[i] += child.bgt[i];
         fct[i] += child.fct[i];
+        fct102[i] += child.fct102[i];
         actFct[i] += child.actFct[i];
         act25[i] += child.act25[i];
       }
@@ -1660,6 +1888,7 @@ export async function getRealEstateExcelModelData(
 
     const bgtFy = sumArr(bgt);
     const fctFy = sumArr(fct);
+    const fct102Fy = sumArr(fct102);
     const actFctFy = sumArr(actFct);
     const act25Fy = sumArr(act25);
 
@@ -1678,6 +1907,8 @@ export async function getRealEstateExcelModelData(
       bgtFy,
       fct,
       fctFy,
+      fct102,
+      fct102Fy,
       actFct,
       actFctFy,
       act25,
@@ -1864,6 +2095,10 @@ export async function exportRealEstateExcelModelBuffer(
       obj[`FCT84_${m}`] = round2(row.fct[i]);
     });
     obj.FCT84_FY2026 = round2(row.fctFy);
+    model.months.forEach((m, i) => {
+      obj[`FCT102_${m}`] = round2(row.fct102[i]);
+    });
+    obj.FCT102_FY2026 = round2(row.fct102Fy);
     model.months.forEach((m, i) => {
       const prefix = i < model.actCutoffMonth ? 'ACT' : 'FCT';
       obj[`${prefix}_${m}`] = round2(row.actFct[i]);

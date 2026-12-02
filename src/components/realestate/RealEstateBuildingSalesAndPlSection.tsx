@@ -35,6 +35,7 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
         act26: number;
         fct84: number;
         fct48: number;
+        fct102: number;
         rows: number;
         items: RealEstatePlOpeningRow[];
       }
@@ -48,6 +49,7 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
         act26: 0,
         fct84: 0,
         fct48: 0,
+        fct102: 0,
         rows: 0,
         items: [],
       };
@@ -55,6 +57,7 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
       existing.act26 += item.act26;
       existing.fct84 += item.fct84;
       existing.fct48 += item.fct48;
+      existing.fct102 += item.fct102 ?? 0;
       existing.rows += item.rows;
       existing.items.push(item);
       groups.set(item.group, existing);
@@ -74,9 +77,10 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
         acc.act26 += r.act26;
         acc.fct84 += r.fct84;
         acc.fct48 += r.fct48;
+        acc.fct102 += r.fct102 ?? 0;
         return acc;
       },
-      { bgt26: 0, act26: 0, fct84: 0, fct48: 0 }
+      { bgt26: 0, act26: 0, fct84: 0, fct48: 0, fct102: 0 }
     );
   }, [plOpenings]);
 
@@ -115,7 +119,7 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
         </div>
 
         <div className="mt-3.5 overflow-x-auto border border-[#D5DCD2] rounded-xl flex-1">
-          <table className="w-full text-left text-xs min-w-[680px]">
+          <table className="w-full text-left text-xs min-w-[780px]">
             <thead className="bg-[#F3F6F3] text-[11px] font-bold text-[#52605A] border-b border-[#D5DCD2] sticky top-0">
               <tr>
                 <th className="py-2.5 px-3">Abertura Real Estate</th>
@@ -123,13 +127,14 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                 <th className="py-2.5 px-3 text-right">ACTUAL 26</th>
                 <th className="py-2.5 px-3 text-right">FCST 4+8</th>
                 <th className="py-2.5 px-3 text-right">FCST 8+4</th>
+                <th className="py-2.5 px-3 text-right">FCST 10+2</th>
                 <th className="py-2.5 px-3 text-right">Δ (ACT − BGT)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6EBE4]">
               {groupedOpenings.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-[#68756E]">
+                  <td colSpan={7} className="py-8 text-center text-[#68756E]">
                     Sem aberturas P&amp;L para os filtros aplicados.
                   </td>
                 </tr>
@@ -152,6 +157,9 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                         </td>
                         <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
                           {formatBrlCompact(grp.fct84)}
+                        </td>
+                        <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+                          {formatBrlCompact(grp.fct102)}
                         </td>
                         <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
                           <span
@@ -191,6 +199,9 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                             <td className="py-1.5 px-3 text-right text-[#52605A] tabular-nums whitespace-nowrap">
                               {formatBrlCompact(item.fct84)}
                             </td>
+                            <td className="py-1.5 px-3 text-right text-[#52605A] tabular-nums whitespace-nowrap">
+                              {formatBrlCompact(item.fct102 ?? 0)}
+                            </td>
                             <td
                               className={`py-1.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
                                 isFav ? 'text-emerald-700' : 'text-rose-700'
@@ -222,6 +233,9 @@ export const RealEstateBuildingSalesAndPlSection: React.FC<
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
                     {formatBrlCompact(totals.fct84)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                    {formatBrlCompact(totals.fct102)}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
                     {totals.act26 - totals.bgt26 > 0 ? '+' : ''}

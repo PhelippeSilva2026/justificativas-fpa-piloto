@@ -8,6 +8,7 @@ import {
 } from '../../types/energy';
 import { EnergyFilterBar } from '../../components/energy/EnergyFilterBar';
 import { EnergyKpiStrip } from '../../components/energy/EnergyKpiStrip';
+import { EnergyPlScenarioSection } from '../../components/energy/EnergyPlScenarioSection';
 import { EnergyMonthlyChart } from '../../components/energy/EnergyMonthlyChart';
 import { EnergyUfDrilldown } from '../../components/energy/EnergyUfDrilldown';
 import { EnergyBreakdownGrid } from '../../components/energy/EnergyBreakdownGrid';
@@ -175,7 +176,7 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
   }, []);
 
   const handleToggleValue = useCallback(
-    (key: 'contrato' | 'estacao' | 'centroCusto' | 'fornecedor' | 'uf', value: string) => {
+    (key: 'contrato' | 'estacao' | 'centroCusto' | 'fornecedor' | 'uf' | 'empresa', value: string) => {
       setFilters((prev) => ({
         ...prev,
         [key]: prev[key] === value ? 'ALL' : value,
@@ -304,7 +305,22 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
       {/* Faixa de KPIs */}
       <EnergyKpiStrip
         summary={dashboard?.summary || null}
+        scenarioSummary={dashboard?.scenarioSummary || null}
         isLoading={isDashboardLoading}
+      />
+
+      {/* Aberturas P&L Energia (BGT x ACT x FCST 4+8 x FCST 8+4 x FCST 10+2) */}
+      <EnergyPlScenarioSection
+        plOpenings={dashboard?.plOpenings || []}
+        activeEmpresa={filters.empresa}
+        hasSubLedgerFilter={
+          filters.contrato !== 'ALL' ||
+          filters.uf !== 'ALL' ||
+          filters.estacao !== 'ALL' ||
+          filters.fornecedor !== 'ALL' ||
+          filters.tipoContrato !== 'ALL'
+        }
+        onToggleEmpresaFilter={(emp) => handleToggleValue('empresa', emp)}
       />
 
       {/* Evolução Mensal 2026 */}

@@ -15,6 +15,7 @@ const EngineeringPage = lazy(() => import('../pages/Engineering'));
 const OperationsPage = lazy(() => import('../pages/Operations'));
 const MarketingPage = lazy(() => import('../pages/Marketing'));
 const CentralPlanoFimPage = lazy(() => import('../pages/CentralPlanoFim'));
+const AdminAccessPage = lazy(() => import('../pages/AdminAccess'));
 
 interface PlatformPageRouterProps {
   activePage: PlatformPageId;
@@ -64,6 +65,7 @@ export const PlatformPageRouter: React.FC<PlatformPageRouterProps> = ({
           {activePage === 'operations' && <OperationsPage onBackToHub={onBackToHub} />}
           {activePage === 'marketing' && <MarketingPage onBackToHub={onBackToHub} />}
           {activePage === 'central-plano-fim' && <CentralPlanoFimPage onBackToHub={onBackToHub} />}
+          {activePage === 'admin-acessos' && <AdminAccessPage onBackToHub={onBackToHub} />}
         </Suspense>
       )}
     </PlatformShell>

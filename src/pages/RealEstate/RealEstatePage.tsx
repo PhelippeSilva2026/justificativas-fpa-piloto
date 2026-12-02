@@ -497,7 +497,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
 
           <RealEstateKpiStrip
             summary={dashboard?.summary || null}
-            tipoLabel={filters.tipo}
+            scenarioSummary={dashboard?.scenarioSummary || null}
             isLoading={isDashboardLoading}
           />
 

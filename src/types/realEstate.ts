@@ -158,6 +158,7 @@ export interface RealEstatePlOpeningRow {
   act26: number;
   fct84: number;
   fct48: number;
+  fct102: number;
   rows: number;
 }
 
@@ -174,8 +175,18 @@ export interface RealEstateBuildingSaleRow {
   rows: number;
 }
 
+export interface RealEstateScenarioSummary {
+  bgt26: number;
+  act26: number;
+  fct48: number;
+  fct84: number;
+  fct102: number;
+  hasFct102: boolean;
+}
+
 export interface RealEstateDashboardData {
   summary: RealEstateSummary;
+  scenarioSummary: RealEstateScenarioSummary;
   monthly: RealEstateMonthlyPoint[];
   plOpenings: RealEstatePlOpeningRow[];
   buildingSales: RealEstateBuildingSaleRow[];
@@ -288,6 +299,8 @@ export interface RealEstatePlRow {
   bgtFy: number;
   fct: number[];
   fctFy: number;
+  fct102?: number[];
+  fct102Fy?: number;
   actFct: number[];
   actFctFy: number;
   act25: number[];
