@@ -25,8 +25,9 @@ const resolve = (entry: object, period: string) => JSON.parse(JSON.stringify(con
 const impact = { id: 'manual', name: 'Título setembro', value: 30, justification: 'Comentário somente setembro' };
 const september = { momImpacts: [impact], vsOrcadoImpacts: [impact], ytdImpacts: [impact] };
 
-test('somente outubro liberado e setembro continua disponível', () => {
-  assert.equal(policy.EDITABLE_JUSTIFICATION_PERIOD, '2026/10');
+test('somente novembro liberado e outubro continua disponível', () => {
+  assert.equal(policy.EDITABLE_JUSTIFICATION_PERIOD, '2026/11');
+  assert.ok(policy.AVAILABLE_REPORT_PERIODS.includes('2026/10'));
   assert.ok(policy.AVAILABLE_REPORT_PERIODS.includes('2026/9'));
   assert.equal(policy.previousReportPeriod('2026/10'), '2026/9');
   assert.equal(policy.previousReportPeriod('2027/1'), '2026/12');
@@ -76,8 +77,8 @@ test('NIO sem base não recupera indicadores estáticos de agosto', () => {
 
 test('Word e portal usam o mesmo resolver e cache antigo fica isolado', () => {
   assert.match(source.slice(source.indexOf('async function loadReportJustifications')), /resolveEntryForPeriod\(entry, period\)/);
-  assert.equal(policy.JUSTIFICATIONS_CACHE_VERSION, 'v4');
-  assert.equal(policy.REPORT_MONTH, '2026-10');
+  assert.equal(policy.JUSTIFICATIONS_CACHE_VERSION, 'v5');
+  assert.equal(policy.REPORT_MONTH, '2026-11');
 });
 
 test('Word das três empresas gera pacote válido de outubro sem textos antigos', async () => {
