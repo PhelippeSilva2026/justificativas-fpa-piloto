@@ -17,55 +17,26 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
   onBackToHub,
   children,
 }) => {
+  const isHome = activePage === 'hub';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
-  const [hasLeftHome, setHasLeftHome] = useState(activePage !== 'hub');
-  const [litArrowCount, setLitArrowCount] = useState<number>(0);
   const [identifiedUser, setIdentifiedUser] = useState<string>(() => getSavedUserIdentity());
   const closeTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (activePage !== 'hub') {
-      setHasLeftHome(true);
-      setLitArrowCount(0);
+  const isDesktopMenuVisible = isHome || desktopMenuOpen;
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
+  };
+
+  useEffect(() => {
+    clearCloseTimer();
+    setDesktopMenuOpen(false);
+    setMobileMenuOpen(false);
   }, [activePage]);
-
-  // Ao entrar na tela principal: carrega em ~1s as 4 setinhas em verde fluorescente (1 -> 2 -> 3 -> 4) e volta ao branco.
-  // Na primeira visita repete a cada 2.4s até sair da home; ao voltar depois, dispara na entrada e a cada 25s.
-  useEffect(() => {
-    if (activePage !== 'hub' || desktopMenuOpen) {
-      setLitArrowCount(0);
-      return;
-    }
-
-    const activeTimeouts: number[] = [];
-    const clearSweepTimeouts = () => {
-      while (activeTimeouts.length > 0) {
-        const id = activeTimeouts.pop();
-        if (id !== undefined) window.clearTimeout(id);
-      }
-    };
-
-    const runSweep = () => {
-      clearSweepTimeouts();
-      setLitArrowCount(1);
-      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(2), 180));
-      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(3), 360));
-      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(4), 540));
-      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(0), 920));
-    };
-
-    const initialTimer = window.setTimeout(runSweep, 120);
-    const intervalMs = hasLeftHome ? 25000 : 2400;
-    const intervalId = window.setInterval(runSweep, intervalMs);
-
-    return () => {
-      window.clearTimeout(initialTimer);
-      window.clearInterval(intervalId);
-      clearSweepTimeouts();
-    };
-  }, [activePage, hasLeftHome, desktopMenuOpen]);
 
   useEffect(() => {
     const onUpdated = (ev: Event) => {
@@ -78,23 +49,33 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
     return () => window.removeEventListener(IDENTITY_UPDATED_EVENT, onUpdated);
   }, []);
 
-  const clearCloseTimer = () => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  };
-
   const handleDesktopMouseEnter = () => {
     clearCloseTimer();
-    setDesktopMenuOpen(true);
+    if (!isHome) {
+      setDesktopMenuOpen(true);
+    }
   };
 
   const handleDesktopMouseLeave = () => {
     clearCloseTimer();
+    if (isHome) return;
     closeTimerRef.current = window.setTimeout(() => {
       setDesktopMenuOpen(false);
     }, 160);
+  };
+
+  const handleSelectModuleFromShell = (moduleId: FinancialModuleId) => {
+    clearCloseTimer();
+    setDesktopMenuOpen(false);
+    setMobileMenuOpen(false);
+    onSelectModule(moduleId);
+  };
+
+  const handleBackToHubFromShell = () => {
+    clearCloseTimer();
+    setDesktopMenuOpen(false);
+    setMobileMenuOpen(false);
+    onBackToHub();
   };
 
   useEffect(() => {
@@ -107,7 +88,7 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
       <div className="lg:hidden sticky top-0 z-30 bg-[#1C1C1E] text-white px-4 py-2.5 flex items-center justify-between gap-3 border-b border-white/10 shadow-sm">
         <button
           type="button"
-          onClick={onBackToHub}
+          onClick={handleBackToHubFromShell}
           className="flex items-center gap-1.5 cursor-pointer"
           title="Ir para o Hub Finanças"
         >
@@ -144,41 +125,43 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
             <ModuleMenu
               modules={FINANCIAL_MODULES}
               activePage={activePage}
-              onSelectModule={onSelectModule}
-              onSelectHome={onBackToHub}
+              onSelectModule={handleSelectModuleFromShell}
+              onSelectHome={handleBackToHubFromShell}
               onCloseMobile={() => setMobileMenuOpen(false)}
             />
           </div>
         </div>
       )}
 
-      {/* Menu lateral retrátil no desktop (>= lg): aparece ao passar o mouse na setinha/borda e some ao retirar */}
+      {/* Menu lateral desktop (>= lg): fixo e ativo na tela inicial (chat), retrátil nas demais páginas */}
       <div
         onMouseLeave={handleDesktopMouseLeave}
         className={`hidden lg:block fixed inset-y-0 left-0 z-40 ${
-          desktopMenuOpen ? 'w-[285px] pointer-events-auto' : 'w-6 pointer-events-none'
+          isDesktopMenuVisible ? 'w-[285px] pointer-events-auto' : 'w-6 pointer-events-none'
         }`}
       >
         {/* Faixa sensível na borda esquerda quando recolhido */}
-        {!desktopMenuOpen && (
+        {!isDesktopMenuVisible && (
           <div
             onMouseEnter={handleDesktopMouseEnter}
             className="pointer-events-auto fixed inset-y-0 left-0 w-2.5 z-40"
           />
         )}
 
-        {/* Botão lateral compacto na esquerda para abrir o menu */}
+        {/* Botão lateral compacto na esquerda para abrir o menu nas páginas dos módulos */}
         <button
           type="button"
           onMouseEnter={handleDesktopMouseEnter}
           onClick={() => {
             clearCloseTimer();
-            setDesktopMenuOpen((prev) => !prev);
+            if (!isHome) {
+              setDesktopMenuOpen((prev) => !prev);
+            }
           }}
           aria-label="Abrir menu de páginas"
           title="Passe o mouse ou clique para abrir o menu"
           className={`pointer-events-auto fixed left-0 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center justify-center gap-1.5 w-14 h-[78px] px-1.5 rounded-r-xl bg-[#1E3A32] hover:bg-[#274D42] text-white border border-l-0 border-white/25 shadow-lg cursor-pointer transition-all duration-200 ${
-            desktopMenuOpen
+            isDesktopMenuVisible
               ? 'opacity-0 -translate-x-2 pointer-events-none'
               : 'opacity-100 translate-x-0'
           }`}
@@ -188,34 +171,26 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
           </span>
 
           <div className="flex items-center justify-center" aria-hidden="true">
-            {[1, 2, 3, 4].map((step) => {
-              const isLit = litArrowCount >= step;
-              return (
-                <svg
-                  key={step}
-                  viewBox="0 0 15 26"
-                  className="w-[11px] h-[18px] -mx-[1.5px] shrink-0 transition-all duration-150"
-                  style={
-                    isLit
-                      ? { filter: 'drop-shadow(0 0 5px rgba(57, 255, 20, 0.95))' }
-                      : undefined
-                  }
-                >
-                  <path
-                    d="M 2.5 2.5 L 13 13 L 2.5 23.5 L 0.6 21.6 L 9.1 13 L 0.6 4.4 Z"
-                    fill={isLit ? '#39FF14' : '#FFFFFF'}
-                  />
-                </svg>
-              );
-            })}
+            {[1, 2, 3, 4].map((step) => (
+              <svg
+                key={step}
+                viewBox="0 0 15 26"
+                className="w-[11px] h-[18px] -mx-[1.5px] shrink-0"
+              >
+                <path
+                  d="M 2.5 2.5 L 13 13 L 2.5 23.5 L 0.6 21.6 L 9.1 13 L 0.6 4.4 Z"
+                  fill="#FFFFFF"
+                />
+              </svg>
+            ))}
           </div>
         </button>
 
-        {/* Painel deslizante de 285px */}
+        {/* Painel lateral de 285px */}
         <aside
           onMouseEnter={handleDesktopMouseEnter}
           className={`fixed inset-y-0 left-0 z-50 w-[285px] border-r border-[#2B2B2E] shadow-2xl transition-transform duration-200 ease-out ${
-            desktopMenuOpen
+            isDesktopMenuVisible
               ? 'translate-x-0 pointer-events-auto'
               : '-translate-x-full pointer-events-none'
           }`}
@@ -223,20 +198,26 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
           <ModuleMenu
             modules={FINANCIAL_MODULES}
             activePage={activePage}
-            onSelectModule={onSelectModule}
-            onSelectHome={onBackToHub}
+            onSelectModule={handleSelectModuleFromShell}
+            onSelectHome={handleBackToHubFromShell}
           />
         </aside>
       </div>
 
-      {/* Área principal ocupando 100% da largura disponível */}
+      {/* Área principal: à direita do menu na tela inicial (chat) e 100% livre com botão de setinha nas demais páginas */}
       <div
         onClick={() => {
-          if (desktopMenuOpen) setDesktopMenuOpen(false);
+          if (!isHome && desktopMenuOpen) setDesktopMenuOpen(false);
         }}
-        className="relative flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto bg-[#F3F4F6]"
+        className={`relative flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto bg-[#F3F4F6] transition-[padding] duration-200 ${
+          isHome ? 'lg:pl-[285px]' : ''
+        }`}
       >
-        <div className="relative z-10 flex-1 w-full px-5 sm:px-7 lg:pl-[70px] lg:pr-8 pt-3.5 pb-5 flex flex-col min-h-0">
+        <div
+          className={`relative z-10 flex-1 w-full px-5 sm:px-7 pt-3.5 pb-5 flex flex-col min-h-0 ${
+            isHome ? 'lg:px-8' : 'lg:pl-[70px] lg:pr-8'
+          }`}
+        >
           <div className="w-full flex flex-wrap items-center justify-end gap-4 mb-2.5 shrink-0">
             {identifiedUser && (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E3A32] bg-white border border-[#D5DCD2] px-2.5 py-1 rounded-lg">
