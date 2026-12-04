@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Clock, Menu, UserCheck } from 'lucide-react';
+import { Clock, Menu, UserCheck } from 'lucide-react';
 import { FINANCIAL_MODULES, FinancialModuleId, PlatformPageId } from '../../config/modules';
 import { ModuleMenu } from '../ModuleMenu';
 import { getSavedUserIdentity, IDENTITY_UPDATED_EVENT } from '../../utils/accessTracker';
@@ -19,8 +19,53 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+  const [hasLeftHome, setHasLeftHome] = useState(activePage !== 'hub');
+  const [litArrowCount, setLitArrowCount] = useState<number>(0);
   const [identifiedUser, setIdentifiedUser] = useState<string>(() => getSavedUserIdentity());
   const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (activePage !== 'hub') {
+      setHasLeftHome(true);
+      setLitArrowCount(0);
+    }
+  }, [activePage]);
+
+  // Ao entrar na tela principal: carrega em ~1s as 4 setinhas em verde fluorescente (1 -> 2 -> 3 -> 4) e volta ao branco.
+  // Na primeira visita repete a cada 2.4s até sair da home; ao voltar depois, dispara na entrada e a cada 25s.
+  useEffect(() => {
+    if (activePage !== 'hub' || desktopMenuOpen) {
+      setLitArrowCount(0);
+      return;
+    }
+
+    const activeTimeouts: number[] = [];
+    const clearSweepTimeouts = () => {
+      while (activeTimeouts.length > 0) {
+        const id = activeTimeouts.pop();
+        if (id !== undefined) window.clearTimeout(id);
+      }
+    };
+
+    const runSweep = () => {
+      clearSweepTimeouts();
+      setLitArrowCount(1);
+      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(2), 180));
+      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(3), 360));
+      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(4), 540));
+      activeTimeouts.push(window.setTimeout(() => setLitArrowCount(0), 920));
+    };
+
+    const initialTimer = window.setTimeout(runSweep, 120);
+    const intervalMs = hasLeftHome ? 25000 : 2400;
+    const intervalId = window.setInterval(runSweep, intervalMs);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+      clearSweepTimeouts();
+    };
+  }, [activePage, hasLeftHome, desktopMenuOpen]);
 
   useEffect(() => {
     const onUpdated = (ev: Event) => {
@@ -122,7 +167,7 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
           />
         )}
 
-        {/* Setinha visível na lateral esquerda para abrir o menu */}
+        {/* Botão lateral compacto na esquerda para abrir o menu */}
         <button
           type="button"
           onMouseEnter={handleDesktopMouseEnter}
@@ -131,17 +176,39 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
             setDesktopMenuOpen((prev) => !prev);
           }}
           aria-label="Abrir menu de páginas"
-          title="Passe o mouse para abrir o menu"
-          className={`pointer-events-auto fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center justify-center w-9 h-22 rounded-r-2xl bg-[#1C1C1E]/95 hover:bg-[#315F52] text-white border border-l-0 border-white/20 cursor-pointer transition-all duration-200 ${
+          title="Passe o mouse ou clique para abrir o menu"
+          className={`pointer-events-auto fixed left-0 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center justify-center gap-1.5 w-14 h-[78px] px-1.5 rounded-r-xl bg-[#1E3A32] hover:bg-[#274D42] text-white border border-l-0 border-white/25 shadow-lg cursor-pointer transition-all duration-200 ${
             desktopMenuOpen
               ? 'opacity-0 -translate-x-2 pointer-events-none'
-              : 'opacity-95 hover:opacity-100 translate-x-0 animate-sidebar-handle'
+              : 'opacity-100 translate-x-0'
           }`}
         >
-          <ChevronRight
-            className={`w-5 h-5 ${desktopMenuOpen ? '' : 'animate-sidebar-chevron'}`}
-            strokeWidth={2.5}
-          />
+          <span className="text-[13px] font-extrabold tracking-tight leading-none whitespace-nowrap">
+            Menu
+          </span>
+
+          <div className="flex items-center justify-center" aria-hidden="true">
+            {[1, 2, 3, 4].map((step) => {
+              const isLit = litArrowCount >= step;
+              return (
+                <svg
+                  key={step}
+                  viewBox="0 0 15 26"
+                  className="w-[11px] h-[18px] -mx-[1.5px] shrink-0 transition-all duration-150"
+                  style={
+                    isLit
+                      ? { filter: 'drop-shadow(0 0 5px rgba(57, 255, 20, 0.95))' }
+                      : undefined
+                  }
+                >
+                  <path
+                    d="M 2.5 2.5 L 13 13 L 2.5 23.5 L 0.6 21.6 L 9.1 13 L 0.6 4.4 Z"
+                    fill={isLit ? '#39FF14' : '#FFFFFF'}
+                  />
+                </svg>
+              );
+            })}
+          </div>
         </button>
 
         {/* Painel deslizante de 285px */}
@@ -169,7 +236,7 @@ export const PlatformShell: React.FC<PlatformShellProps> = ({
         }}
         className="relative flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto bg-[#F3F4F6]"
       >
-        <div className="relative z-10 flex-1 w-full px-5 sm:px-7 lg:pl-12 lg:pr-8 pt-3.5 pb-5 flex flex-col min-h-0">
+        <div className="relative z-10 flex-1 w-full px-5 sm:px-7 lg:pl-[70px] lg:pr-8 pt-3.5 pb-5 flex flex-col min-h-0">
           <div className="w-full flex flex-wrap items-center justify-end gap-4 mb-2.5 shrink-0">
             {identifiedUser && (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E3A32] bg-white border border-[#D5DCD2] px-2.5 py-1 rounded-lg">

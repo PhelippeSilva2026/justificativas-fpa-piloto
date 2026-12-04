@@ -22,6 +22,7 @@ interface LegalPageProps {
 }
 
 const INITIAL_FILTERS: LegalFilterState = {
+  empresa: 'ALL',
   classificacao: 'ALL',
   diretoria: 'ALL',
   gerencia: 'ALL',
@@ -42,6 +43,7 @@ function buildLegalQueryParams(
   debouncedSearch: string
 ): URLSearchParams {
   const params = new URLSearchParams();
+  if (filters.empresa !== 'ALL') params.set('empresa', filters.empresa);
   if (filters.classificacao !== 'ALL') params.set('classificacao', filters.classificacao);
   if (filters.diretoria !== 'ALL') params.set('diretoria', filters.diretoria);
   if (filters.gerencia !== 'ALL') params.set('gerencia', filters.gerencia);
@@ -141,6 +143,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
     setExportError(null);
     try {
       const payload = {
+        empresa: filters.empresa !== 'ALL' ? filters.empresa : undefined,
         classificacao: filters.classificacao !== 'ALL' ? filters.classificacao : undefined,
         diretoria: filters.diretoria !== 'ALL' ? filters.diretoria : undefined,
         gerencia: filters.gerencia !== 'ALL' ? filters.gerencia : undefined,

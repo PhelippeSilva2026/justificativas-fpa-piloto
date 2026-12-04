@@ -5,6 +5,7 @@ import { fixMojibake } from './energyAnalytics';
 const DRE_FINAL_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL`';
 
 export interface LegalFilterParams {
+  empresa?: string;
   classificacao?: string;
   diretoria?: string;
   gerencia?: string;
@@ -106,6 +107,18 @@ function buildLegalWhereClause(
   if (!options.skipAnomes && filters.anomes && filters.anomes !== 'ALL') {
     conditions.push('TRIM(anomes) = @anomes');
     params.anomes = filters.anomes.trim();
+  }
+
+  if (filters.empresa && filters.empresa !== 'ALL') {
+    const emp = filters.empresa.trim().toUpperCase();
+    if (emp === '__EMPTY__') {
+      conditions.push("NULLIF(TRIM(empresa), '') IS NULL");
+    } else if (emp === 'GNET' || emp === 'GLOBENET') {
+      conditions.push("UPPER(TRIM(empresa)) IN ('GNET', 'GLOBENET')");
+    } else {
+      conditions.push('UPPER(TRIM(empresa)) = @empresa');
+      params.empresa = emp;
+    }
   }
 
   if (filters.classificacao && filters.classificacao !== 'ALL') {
@@ -232,6 +245,7 @@ export async function getLegalFilterOptions(bigquery: BigQuery) {
     "UPPER(TRIM(AREA)) = 'LEGAL' AND UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 8+4', 'FCST 4+8')";
 
   const [
+    empresaRows,
     classifRows,
     diretoriaRows,
     gerenciaRows,
@@ -243,6 +257,16 @@ export async function getLegalFilterOptions(bigquery: BigQuery) {
     poRows,
     monthRows,
   ] = await Promise.all([
+    runBqQuery(
+      bigquery,
+      `SELECT COALESCE(NULLIF(UPPER(TRIM(empresa)), ''), '__EMPTY__') AS value,
+              COUNT(*) AS rows_count,
+              SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' THEN (-COALESCE(valor, 0)) ELSE 0 END) AS act_total
+       FROM ${DRE_FINAL_TABLE}
+       WHERE ${baseWhere}
+       GROUP BY 1
+       ORDER BY ABS(SUM(valor)) DESC`
+    ),
     runBqQuery(
       bigquery,
       `SELECT COALESCE(NULLIF(TRIM(CLASSIFICACAO_FPA), ''), '__EMPTY__') AS value,
@@ -363,7 +387,46 @@ export async function getLegalFilterOptions(bigquery: BigQuery) {
       actTotal: numVal(r.act_total),
     }));
 
+  const empresaStats = new Map<string, { rows: number; actTotal: number }>();
+  for (const r of empresaRows) {
+    const rawVal = String(r.value || '').trim().toUpperCase();
+    const normVal = rawVal === 'GLOBENET' ? 'GNET' : rawVal;
+    const prev = empresaStats.get(normVal) || { rows: 0, actTotal: 0 };
+    empresaStats.set(normVal, {
+      rows: prev.rows + intVal(r.rows_count),
+      actTotal: prev.actTotal + numVal(r.act_total),
+    });
+  }
+
+  const canonicalEmpresas: Array<{ value: string; label: string }> = [
+    { value: 'BR10', label: 'BR10' },
+    { value: 'BR20', label: 'BR20' },
+    { value: 'BR30', label: 'BR30' },
+    { value: 'GNET', label: 'Globenet' },
+  ];
+  const canonicalKeys = new Set(canonicalEmpresas.map((c) => c.value));
+  const empresas = [
+    ...canonicalEmpresas.map((c) => {
+      const stat = empresaStats.get(c.value);
+      return {
+        value: c.value,
+        label: c.label,
+        rows: stat?.rows ?? 0,
+        actTotal: stat?.actTotal ?? 0,
+      };
+    }),
+    ...Array.from(empresaStats.entries())
+      .filter(([key]) => !canonicalKeys.has(key))
+      .map(([key, stat]) => ({
+        value: key,
+        label: key === '__EMPTY__' ? 'Sem Empresa' : key,
+        rows: stat.rows,
+        actTotal: stat.actTotal,
+      })),
+  ];
+
   const data = {
+    empresas,
     classifications: mapSimpleOpt(classifRows),
     diretorias: mapSimpleOpt(diretoriaRows),
     gerencias: mapSimpleOpt(gerenciaRows),
@@ -967,6 +1030,10 @@ export async function getLegalLedgerPage(
       `SELECT
          TRIM(TIPO) AS tipo,
          TRIM(anomes) AS anomes,
+         CASE
+           WHEN UPPER(TRIM(empresa)) IN ('GNET', 'GLOBENET') THEN 'Globenet'
+           ELSE COALESCE(NULLIF(TRIM(empresa), ''), 'Sem Empresa')
+         END AS empresa,
          data_de_lancamento,
          n_documento,
          centro_custo,
@@ -1003,6 +1070,7 @@ export async function getLegalLedgerPage(
     rows: rows.map((r) => ({
       tipo: String(r.tipo || ''),
       anomes: String(r.anomes || ''),
+      empresa: fixMojibake(r.empresa),
       dataLancamento: unwrapDate(r.data_de_lancamento),
       documento: fixMojibake(r.n_documento),
       cc: fixMojibake(r.centro_custo),
@@ -1035,6 +1103,10 @@ export async function exportLegalExcelBuffer(
     SELECT
       TRIM(TIPO) AS CENARIO_TIPO,
       TRIM(anomes) AS ANOMES,
+      CASE
+        WHEN UPPER(TRIM(empresa)) IN ('GNET', 'GLOBENET') THEN 'Globenet'
+        ELSE COALESCE(NULLIF(TRIM(empresa), ''), 'Sem Empresa')
+      END AS EMPRESA,
       centro_custo AS CCUSTO_S4H,
       (${DESCRICAO_EXPR}) AS LEGAL_DESCRICAO,
       (${DIRETORIA_EXPR}) AS LEGAL_DIRETORIA,

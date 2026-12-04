@@ -55,6 +55,25 @@ import {
   type PlanFinFilterParams,
 } from './server/planFinAnalytics';
 import {
+  exportB2bExcelBuffer,
+  getB2bDashboardData,
+  getB2bFilterOptions,
+  getB2bLedgerPage,
+  type B2bFilterParams,
+  type B2bHrMode,
+} from './server/b2bAnalytics';
+import {
+  exportIfrs16ExcelBuffer,
+  getIfrs16DashboardData,
+  type Ifrs16FilterParams,
+} from './server/ifrs16Analytics';
+import {
+  exportRhExcelBuffer,
+  getRhDashboardData,
+  importRhWorkbookBuffer,
+  type RhFilterParams,
+} from './server/rhAnalytics';
+import {
   cancelCapexExportJob,
   createCapexCsvStream,
   getCapexBuilderOptions,
@@ -2504,6 +2523,7 @@ app.post('/api/real-estate/export-model-excel', async (req: Request, res: Respon
 function parseLegalFiltersFromSource(source: Record<string, unknown>): LegalFilterParams {
   const str = (val: unknown) => (typeof val === 'string' && val.trim() ? val.trim() : undefined);
   return {
+    empresa: str(source.empresa),
     classificacao: str(source.classificacao),
     diretoria: str(source.diretoria),
     gerencia: str(source.gerencia) || str(source.gerente),
@@ -2731,6 +2751,210 @@ app.post('/api/legal/export-excel', async (req: Request, res: Response) => {
     const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
     console.error('[Legal Export Excel] Erro:', error);
     return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+function parseB2bFiltersFromSource(source: Record<string, unknown>): B2bFilterParams {
+  const str = (val: unknown) => (typeof val === 'string' && val.trim() ? val.trim() : undefined);
+  const rawHr = str(source.hrMode);
+  const hrMode: B2bHrMode =
+    rawHr === 'exclude_hr' || rawHr === 'only_hr' ? rawHr : 'all';
+  const rawInc = source.includeInactiveCc;
+  const includeInactiveCc =
+    rawInc === false || rawInc === 'false' || rawInc === '0' ? false : true;
+
+  return {
+    team: str(source.team),
+    manager: str(source.manager),
+    centroCusto: str(source.centroCusto),
+    hrMode,
+    includeInactiveCc,
+    classificacao: str(source.classificacao),
+    areaDre: str(source.areaDre),
+    fornecedor: str(source.fornecedor),
+    contaRazao: str(source.contaRazao),
+    pedidoCompra: str(source.pedidoCompra),
+    anomes: str(source.anomes),
+    search: str(source.search),
+    ledgerTipo: str(source.ledgerTipo),
+  };
+}
+
+app.get('/api/b2b/filters', async (_req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const data = await getB2bFilterOptions(bigquery);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[B2B Filters] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.get('/api/b2b/dashboard', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const filters = parseB2bFiltersFromSource(req.query as Record<string, unknown>);
+    const data = await getB2bDashboardData(bigquery, filters);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[B2B Dashboard] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.get('/api/b2b/ledger', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const filters = parseB2bFiltersFromSource(req.query as Record<string, unknown>);
+    const page = Number(req.query.page || 1);
+    const pageSize = Number(req.query.pageSize || 50);
+    const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : 'valor_abs';
+    const data = await getB2bLedgerPage(bigquery, filters, { page, pageSize, sortBy });
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[B2B Ledger] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.post('/api/b2b/export-excel', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const filters = parseB2bFiltersFromSource((req.body || {}) as Record<string, unknown>);
+    const { buffer } = await exportB2bExcelBuffer(bigquery, filters);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="B2B_Governanca_Razao_2026.xlsx"'
+    );
+    return res.send(buffer);
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[B2B Export Excel] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+function parseIfrs16FiltersFromSource(source: Record<string, unknown>): Ifrs16FilterParams {
+  const str = (val: unknown) => (typeof val === 'string' && val.trim() ? val.trim() : undefined);
+  return {
+    contaRazao: str(source.contaRazao),
+    tipoLancamento: str(source.tipoLancamento),
+    contaContrapartida: str(source.contaContrapartida),
+    anomes: str(source.anomes),
+    search: str(source.search),
+  };
+}
+
+app.get('/api/ifrs16/dashboard', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const filters = parseIfrs16FiltersFromSource(req.query as Record<string, unknown>);
+    const forceRefresh = req.query.refresh === '1';
+    const data = await getIfrs16DashboardData(bigquery, filters, forceRefresh);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[IFRS16 Dashboard] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.post('/api/ifrs16/export-excel', async (req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const filters = parseIfrs16FiltersFromSource((req.body || {}) as Record<string, unknown>);
+    const { buffer } = await exportIfrs16ExcelBuffer(bigquery, filters);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="IFRS16_VW_IFRS16.xlsx"');
+    return res.send(buffer);
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[IFRS16 Export Excel] Erro:', error);
+    return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+function parseRhFiltersFromSource(source: Record<string, unknown>): RhFilterParams {
+  const str = (val: unknown) => (typeof val === 'string' && val.trim() ? val.trim() : undefined);
+  const rawNat = str(source.natureza)?.toUpperCase();
+  const natureza: RhFilterParams['natureza'] =
+    rawNat === 'OPEX' || rawNat === 'CAPEX' ? rawNat : 'ALL';
+  return {
+    natureza,
+    empresa: str(source.empresa),
+    centroCusto: str(source.centroCusto),
+    mes: str(source.mes),
+  };
+}
+
+app.get('/api/rh/dashboard', (req: Request, res: Response) => {
+  try {
+    const filters = parseRhFiltersFromSource(req.query as Record<string, unknown>);
+    const data = getRhDashboardData(filters);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    console.error('[RH Dashboard] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Erro ao carregar painel RH 2027.',
+    });
+  }
+});
+
+app.post('/api/rh/import', (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as { fileName?: unknown; base64?: unknown };
+    const fileName = typeof body.fileName === 'string' && body.fileName.trim()
+      ? body.fileName.trim()
+      : 'RH_Budget_2027.xlsx';
+    const base64 = typeof body.base64 === 'string' ? body.base64.trim() : '';
+    if (!base64) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nenhum conteúdo Excel recebido para importação.',
+      });
+    }
+    const cleanB64 = base64.includes(',') ? base64.split(',').pop() || '' : base64;
+    const buffer = Buffer.from(cleanB64, 'base64');
+    const meta = importRhWorkbookBuffer(buffer, fileName);
+    const data = getRhDashboardData({});
+    return res.json({ success: true, meta, data });
+  } catch (error: unknown) {
+    console.error('[RH Import Excel] Erro:', error);
+    return res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Falha ao processar planilha Excel do RH.',
+    });
+  }
+});
+
+app.post('/api/rh/export-excel', async (req: Request, res: Response) => {
+  try {
+    const filters = parseRhFiltersFromSource((req.body || {}) as Record<string, unknown>);
+    const buffer = await exportRhExcelBuffer(filters);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="Quadro_HR_Budget_2027.xlsx"');
+    return res.send(buffer);
+  } catch (error: unknown) {
+    console.error('[RH Export Excel] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Erro ao exportar Excel do RH.',
+    });
   }
 });
 

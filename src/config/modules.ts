@@ -9,6 +9,9 @@ export type PlatformPageId =
   | 'engineering'
   | 'operations'
   | 'marketing'
+  | 'b2b'
+  | 'ifrs16'
+  | 'rh'
   | 'central-plano-fim'
   | 'admin-acessos';
 
@@ -29,6 +32,9 @@ export interface FinancialModuleConfig {
     | 'HardHat'
     | 'Settings2'
     | 'Megaphone'
+    | 'Briefcase'
+    | 'Landmark'
+    | 'Users'
     | 'ShieldCheck';
 }
 
@@ -68,6 +74,24 @@ export const FINANCIAL_MODULES: FinancialModuleConfig[] = [
     title: 'Legal',
     description: 'Custos jurídicos, processos, escritórios e contingências.',
     iconName: 'Scale',
+  },
+  {
+    id: 'b2b',
+    title: 'B2B',
+    description: 'Ronald, Carlos e Daniel sob Rui — Business Development, Corporate e Baixa Latência.',
+    iconName: 'Briefcase',
+  },
+  {
+    id: 'ifrs16',
+    title: 'IFRS 16',
+    description: 'Arrendamentos por conta do razão, tipo de lançamento, contrapartida e competência.',
+    iconName: 'Landmark',
+  },
+  {
+    id: 'rh',
+    title: 'RH',
+    description: 'Quadro HR Budget 2027 — OPEX/CAPEX, Holding, Cost Sharing e abertura por empresa.',
+    iconName: 'Users',
   },
   {
     id: 'travel',

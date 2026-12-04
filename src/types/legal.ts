@@ -1,4 +1,5 @@
 export interface LegalFilterState {
+  empresa: string;
   classificacao: string;
   diretoria: string;
   gerencia: string;
@@ -22,6 +23,7 @@ export interface LegalFilterOptionItem {
 }
 
 export interface LegalFilterOptions {
+  empresas: LegalFilterOptionItem[];
   classifications: LegalFilterOptionItem[];
   diretorias: LegalFilterOptionItem[];
   gerencias: LegalFilterOptionItem[];
@@ -184,6 +186,7 @@ export interface LegalDashboardData {
 export interface LegalLedgerRow {
   tipo: string;
   anomes: string;
+  empresa?: string;
   dataLancamento: string;
   documento: string;
   cc: string;

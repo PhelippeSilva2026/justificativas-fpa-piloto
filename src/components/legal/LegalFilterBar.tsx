@@ -10,14 +10,32 @@ interface LegalFilterBarProps {
   onReset: () => void;
 }
 
+const DEFAULT_EMPRESA_OPTIONS = [
+  { value: 'BR10', label: 'BR10', rows: 0, actTotal: 0 },
+  { value: 'BR20', label: 'BR20', rows: 0, actTotal: 0 },
+  { value: 'BR30', label: 'BR30', rows: 0, actTotal: 0 },
+  { value: 'GNET', label: 'Globenet', rows: 0, actTotal: 0 },
+];
+
 export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
   filters,
   options,
   onChange,
   onReset,
 }) => {
+  const empresaOptions =
+    options?.empresas && options.empresas.length > 0 ? options.empresas : DEFAULT_EMPRESA_OPTIONS;
+
   const activeTags: { key: keyof LegalFilterState; label: string; value: string }[] = [];
 
+  if (filters.empresa !== 'ALL') {
+    const match = empresaOptions.find((e) => e.value === filters.empresa);
+    activeTags.push({
+      key: 'empresa',
+      label: 'Empresa',
+      value: match?.label || filters.empresa,
+    });
+  }
   if (filters.classificacao !== 'ALL') {
     const match = options?.classifications.find((c) => c.value === filters.classificacao);
     activeTags.push({
@@ -126,8 +144,29 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
         </div>
       )}
 
-      {/* Linha 1: Os 5 filtros principais de Legal no GCP */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-3">
+      {/* Linha 1: Empresa (primeiro filtro) + classificações principais de Legal */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        <div>
+          <label htmlFor="legal-filter-empresa" className={labelClass}>
+            Empresa
+          </label>
+          <select
+            id="legal-filter-empresa"
+            value={filters.empresa}
+            onChange={(e) => onChange({ empresa: e.target.value })}
+            className={selectClass}
+          >
+            <option value="ALL">Todas as Empresas</option>
+            {empresaOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.rows > 0
+                  ? `${opt.label} (${formatBrlCompact(opt.actTotal || 0)})`
+                  : opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div>
           <label htmlFor="legal-filter-classificacao" className={labelClass}>
             Classificação FP&amp;A
@@ -184,7 +223,10 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
             ))}
           </select>
         </div>
+      </div>
 
+      {/* Linha 2: Descrição, País, Centro de Custo e Fornecedor */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
         <div>
           <label htmlFor="legal-filter-descricao" className={labelClass}>
             Descrição
@@ -222,10 +264,7 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
             ))}
           </select>
         </div>
-      </div>
 
-      {/* Linha 2: Filtros complementares contábeis e operacionais */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
         <div>
           <label htmlFor="legal-filter-cc" className={labelClass}>
             Centro de Custo (Ccusto S4H)
@@ -263,7 +302,10 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
             ))}
           </select>
         </div>
+      </div>
 
+      {/* Linha 3: Conta Razão, Competência, Pedido/Contrato e Busca rápida */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label htmlFor="legal-filter-conta" className={labelClass}>
             Conta Razão &amp; Descrição
@@ -282,10 +324,7 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
             ))}
           </select>
         </div>
-      </div>
 
-      {/* Linha 3: Competência, Pedido/Contrato e Busca rápida */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div>
           <label htmlFor="legal-filter-anomes" className={labelClass}>
             Competência (Mês 2026)

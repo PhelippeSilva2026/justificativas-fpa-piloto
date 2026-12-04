@@ -14,6 +14,9 @@ const TravelPage = lazy(() => import('../pages/Travel'));
 const EngineeringPage = lazy(() => import('../pages/Engineering'));
 const OperationsPage = lazy(() => import('../pages/Operations'));
 const MarketingPage = lazy(() => import('../pages/Marketing'));
+const B2BPage = lazy(() => import('../pages/B2B'));
+const IFRS16Page = lazy(() => import('../pages/IFRS16'));
+const RhPage = lazy(() => import('../pages/RH'));
 const CentralPlanoFimPage = lazy(() => import('../pages/CentralPlanoFim'));
 const AdminAccessPage = lazy(() => import('../pages/AdminAccess'));
 
@@ -64,6 +67,9 @@ export const PlatformPageRouter: React.FC<PlatformPageRouterProps> = ({
           {activePage === 'engineering' && <EngineeringPage onBackToHub={onBackToHub} />}
           {activePage === 'operations' && <OperationsPage onBackToHub={onBackToHub} />}
           {activePage === 'marketing' && <MarketingPage onBackToHub={onBackToHub} />}
+          {activePage === 'b2b' && <B2BPage onBackToHub={onBackToHub} />}
+          {activePage === 'ifrs16' && <IFRS16Page onBackToHub={onBackToHub} />}
+          {activePage === 'rh' && <RhPage onBackToHub={onBackToHub} />}
           {activePage === 'central-plano-fim' && <CentralPlanoFimPage onBackToHub={onBackToHub} />}
           {activePage === 'admin-acessos' && <AdminAccessPage onBackToHub={onBackToHub} />}
         </Suspense>
