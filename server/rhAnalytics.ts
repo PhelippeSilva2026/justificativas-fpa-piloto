@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
+import { fileURLToPath } from 'url';
 import * as XLSX from 'xlsx';
 import { buildFastXlsxBuffer } from './excelExport';
 
@@ -56,8 +58,18 @@ interface PersistedRhDataset {
   costSharing: RhCostSharingRecord[];
 }
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const DATA_FILE_PATH = path.join(process.cwd(), 'server', 'bucket_cache', 'rh_2027_dataset.json');
 const SOURCE_XLSX_PATH = path.join(process.cwd(), 'server', 'bucket_cache', 'rh_2027_source.xlsx');
+const BUNDLED_GZ_PATHS = [
+  path.join(__dirname, 'data', 'rh_2027_dataset.json.gz'),
+  path.join(process.cwd(), 'server', 'data', 'rh_2027_dataset.json.gz'),
+];
+const BUNDLED_JSON_PATHS = [
+  path.join(__dirname, 'data', 'rh_2027_dataset.json'),
+  path.join(process.cwd(), 'server', 'data', 'rh_2027_dataset.json'),
+];
 let memoryDataset: PersistedRhDataset | null = null;
 
 function stripAccents(str: string): string {
@@ -523,13 +535,39 @@ function parseCsEntity(raw: unknown): 'VTAL' | 'NIO' | 'TECTO' | 'OTHER' {
   return 'OTHER';
 }
 
+function findBundledRhWorkbookPath(): string | null {
+  const dirs = [
+    process.cwd(),
+    path.join(process.cwd(), 'server', 'data'),
+    path.join(__dirname, 'data'),
+    path.join(process.cwd(), 'server', 'bucket_cache'),
+  ];
+  for (const dir of dirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      const entries = fs.readdirSync(dir);
+      const match = entries.find((name) => {
+        const lower = normKey(name);
+        return (
+          (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) &&
+          (lower.includes('quadro hr') || lower.includes('reporte fpa') || lower.includes('rh 2027') || lower.includes('rh_2027'))
+        );
+      });
+      if (match) return path.join(dir, match);
+    } catch {}
+  }
+  return null;
+}
+
 function ensureDatasetLoaded(): PersistedRhDataset | null {
   if (memoryDataset) return memoryDataset;
+
+  // 1. Cache de upload local (server/bucket_cache)
   try {
     if (fs.existsSync(DATA_FILE_PATH)) {
       const raw = fs.readFileSync(DATA_FILE_PATH, 'utf-8');
       const parsed = JSON.parse(raw) as PersistedRhDataset;
-      if (parsed && Array.isArray(parsed.razao)) {
+      if (parsed && Array.isArray(parsed.razao) && parsed.razao.length > 0) {
         memoryDataset = parsed;
         return memoryDataset;
       }
@@ -537,16 +575,61 @@ function ensureDatasetLoaded(): PersistedRhDataset | null {
   } catch (err) {
     console.warn('[RH] Erro ao ler cache local de RH 2027:', (err as Error).message);
   }
+
+  // 2. Base empacotada no código (server/data/rh_2027_dataset.json.gz) para produção/Publish
+  for (const gzPath of BUNDLED_GZ_PATHS) {
+    try {
+      if (fs.existsSync(gzPath)) {
+        const compressed = fs.readFileSync(gzPath);
+        const raw = zlib.gunzipSync(compressed).toString('utf-8');
+        const parsed = JSON.parse(raw) as PersistedRhDataset;
+        if (parsed && Array.isArray(parsed.razao) && parsed.razao.length > 0) {
+          memoryDataset = parsed;
+          return memoryDataset;
+        }
+      }
+    } catch (err) {
+      console.warn('[RH] Erro ao ler base empacotada .gz:', (err as Error).message);
+    }
+  }
+
+  // 3. Fallback JSON não compactado em server/data
+  for (const jsonPath of BUNDLED_JSON_PATHS) {
+    try {
+      if (fs.existsSync(jsonPath)) {
+        const raw = fs.readFileSync(jsonPath, 'utf-8');
+        const parsed = JSON.parse(raw) as PersistedRhDataset;
+        if (parsed && Array.isArray(parsed.razao) && parsed.razao.length > 0) {
+          memoryDataset = parsed;
+          return memoryDataset;
+        }
+      }
+    } catch (err) {
+      console.warn('[RH] Erro ao ler base empacotada .json:', (err as Error).message);
+    }
+  }
+
+  // 4. Fallback automático: se existir planilha .xlsx do RH na raiz ou em server/data
+  try {
+    const xlsxPath = findBundledRhWorkbookPath();
+    if (xlsxPath) {
+      const buffer = fs.readFileSync(xlsxPath);
+      importRhWorkbookBuffer(buffer, path.basename(xlsxPath));
+      if (memoryDataset) return memoryDataset;
+    }
+  } catch (err) {
+    console.warn('[RH] Erro ao importar planilha RH automática:', (err as Error).message);
+  }
+
   return null;
 }
 
 export function importRhWorkbookBuffer(buffer: Buffer, fileName: string): PersistedRhDataset['meta'] {
-  const dir = path.dirname(DATA_FILE_PATH);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  // Preserva o arquivo Excel bruto para auditoria e reprocessamento futuro sem reenvio
   try {
+    const dir = path.dirname(DATA_FILE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
     fs.writeFileSync(SOURCE_XLSX_PATH, buffer);
   } catch {}
 
@@ -772,7 +855,9 @@ export function importRhWorkbookBuffer(buffer: Buffer, fileName: string): Persis
     costSharing: costSharingRecords,
   };
 
-  fs.writeFileSync(DATA_FILE_PATH, JSON.stringify(dataset), 'utf-8');
+  try {
+    fs.writeFileSync(DATA_FILE_PATH, JSON.stringify(dataset), 'utf-8');
+  } catch {}
   memoryDataset = dataset;
   return dataset.meta;
 }
