@@ -73,7 +73,7 @@ export const Ifrs16KpiStrip: React.FC<Ifrs16KpiStripProps> = ({
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-[#52605A]">Total Geral IFRS 16</span>
           <span className="text-[11px] font-medium text-[#68756E] tabular-nums">
-            {s.distinctMonths} {s.distinctMonths === 1 ? 'mês' : 'meses'}
+            {s.distinctMonths} {s.distinctMonths === 1 ? 'período' : 'períodos'}
           </span>
         </div>
         <div className="mt-2">
@@ -96,7 +96,7 @@ export const Ifrs16KpiStrip: React.FC<Ifrs16KpiStripProps> = ({
             Última Competência {s.latestAnomes ? `(${formatAnomesLabel(s.latestAnomes)})` : ''}
           </span>
           <span className="text-[11px] font-medium text-[#68756E] tabular-nums">
-            {s.latestAnomes || '—'}
+            {s.latestAnomes === '2026/S1' ? '151 milhões' : s.latestAnomes || '—'}
           </span>
         </div>
         <div className="mt-2">

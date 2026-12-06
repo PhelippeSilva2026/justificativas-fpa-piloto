@@ -14,6 +14,11 @@ interface Ifrs16PivotTableProps {
 type PivotViewMode = 'pivot' | 'flat';
 type UnitMode = 'brl' | 'mm';
 
+function formatIfrs16ColHeader(anomes: string): string {
+  if (anomes === '2026/S1') return 'Jan–Jun/26 (151M)';
+  return anomes;
+}
+
 function formatPivotValue(value: number | undefined, unit: UnitMode): string {
   if (value === undefined || Math.abs(value) < 0.005) return '—';
   if (unit === 'mm') {
@@ -187,6 +192,7 @@ export const Ifrs16PivotTable: React.FC<Ifrs16PivotTableProps> = ({
                 {monthColumns.map((m) => {
                   const selectedList = parseAnomesValues(filters.anomes);
                   const isMonthSelected = selectedList.includes(m);
+                  const isH1 = m === '2026/S1';
                   return (
                     <th key={m} className="py-2 px-2.5 text-right border-l border-white/15">
                       <button
@@ -199,9 +205,13 @@ export const Ifrs16PivotTable: React.FC<Ifrs16PivotTableProps> = ({
                         className={`font-bold cursor-pointer hover:underline ${
                           isMonthSelected ? 'underline text-emerald-200' : 'text-white'
                         }`}
-                        title="Clique para filtrar esta competência"
+                        title={
+                          isH1
+                            ? 'Jan–Jun/2026 consolidado e travado em R$ 151 milhões (Locação Postes)'
+                            : 'Clique para filtrar esta competência'
+                        }
                       >
-                        {m}
+                        {formatIfrs16ColHeader(m)}
                       </button>
                     </th>
                   );
@@ -425,8 +435,16 @@ export const Ifrs16PivotTable: React.FC<Ifrs16PivotTableProps> = ({
                 <th className="py-2.5 px-3">Descrição Tipo Lançamento</th>
                 <th className="py-2.5 px-3">Descrição Contrapartida</th>
                 {monthColumns.map((m) => (
-                  <th key={m} className="py-2.5 px-2.5 text-right border-l border-white/15">
-                    {m}
+                  <th
+                    key={m}
+                    className="py-2.5 px-2.5 text-right border-l border-white/15"
+                    title={
+                      m === '2026/S1'
+                        ? 'Jan–Jun/2026 consolidado e travado em R$ 151 milhões (Locação Postes)'
+                        : undefined
+                    }
+                  >
+                    {formatIfrs16ColHeader(m)}
                   </th>
                 ))}
                 <th className="py-2.5 px-3 text-right border-l border-white/25 bg-[#162C26]">

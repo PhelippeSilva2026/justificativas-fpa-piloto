@@ -45,6 +45,8 @@ export function formatInt(value: number): string {
 }
 
 export function formatAnomesLabel(anomes: string): string {
+  const clean = String(anomes || '').trim().toUpperCase();
+  if (clean === '2026/S1') return 'Jan–Jun/26';
   const parts = String(anomes || '').split('/');
   if (parts.length !== 2) return anomes || '—';
   const year = parts[0].slice(-2);

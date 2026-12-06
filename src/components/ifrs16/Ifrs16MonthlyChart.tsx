@@ -42,10 +42,21 @@ export const Ifrs16MonthlyChart: React.FC<Ifrs16MonthlyChartProps> = ({
         {activePoint ? (
           <div className="w-full rounded-xl bg-[#FAFBF9] border border-[#E6EBE4] px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="font-bold text-[#1E3A32]">
-              {formatAnomesLabel(activePoint.anomes)} ({activePoint.anomes})
-              <span className="text-[#68756E] font-medium ml-2 tabular-nums">
-                · {formatInt(activePoint.rowCount)} registros
-              </span>
+              {activePoint.anomes === '2026/S1' ? (
+                <>
+                  Jan–Jun/26 · 151 milhões
+                  <span className="text-[#68756E] font-medium ml-2 tabular-nums">
+                    · Consolidado travado em Locação Postes
+                  </span>
+                </>
+              ) : (
+                <>
+                  {formatAnomesLabel(activePoint.anomes)} ({activePoint.anomes})
+                  <span className="text-[#68756E] font-medium ml-2 tabular-nums">
+                    · {formatInt(activePoint.rowCount)} registros
+                  </span>
+                </>
+              )}
             </div>
             <div className="tabular-nums text-[#52605A]">
               Soma de Valor:{' '}
@@ -64,13 +75,14 @@ export const Ifrs16MonthlyChart: React.FC<Ifrs16MonthlyChartProps> = ({
           Sem dados mensais para os filtros selecionados.
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2 items-end pt-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 items-end pt-1">
           {monthly.map((m) => {
             const barH =
               Math.abs(m.total) > 0
                 ? Math.max(8, Math.round((Math.abs(m.total) / maxMagnitude) * 96))
                 : 0;
             const isSelected = selectedList.includes(m.anomes);
+            const isH1 = m.anomes === '2026/S1';
 
             return (
               <button
@@ -93,7 +105,9 @@ export const Ifrs16MonthlyChart: React.FC<Ifrs16MonthlyChartProps> = ({
 
                 <div className="w-full h-24 flex items-end justify-center border-b border-[#E6EBE4]">
                   <svg width="26" height="96" viewBox="0 0 26 96" aria-hidden="true">
-                    <title>{`${m.anomes}: ${formatBrl(m.total)}`}</title>
+                    <title>
+                      {`${isH1 ? 'Jan–Jun/26 (151 milhões)' : m.anomes}: ${formatBrl(m.total)}`}
+                    </title>
                     {barH > 0 && (
                       <rect
                         x="4"
@@ -111,7 +125,7 @@ export const Ifrs16MonthlyChart: React.FC<Ifrs16MonthlyChartProps> = ({
                   {formatAnomesLabel(m.anomes)}
                 </div>
                 <div className="text-[10px] text-[#68756E] tabular-nums whitespace-nowrap">
-                  {m.anomes}
+                  {isH1 ? '151 milhões' : m.anomes}
                 </div>
               </button>
             );

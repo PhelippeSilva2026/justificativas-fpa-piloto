@@ -59,8 +59,14 @@ function intVal(v: unknown): number {
   return Number.isFinite(n) ? Math.trunc(n) : 0;
 }
 
+const IFRS16_H1_KEY = '2026/S1';
+const IFRS16_H1_LOCKED_VALUE = -151_000_000;
+
 export function anomesSortKey(anomes: string): number {
-  const clean = String(anomes || '').trim();
+  const clean = String(anomes || '').trim().toUpperCase();
+  if (clean === IFRS16_H1_KEY) {
+    return 202600;
+  }
   const slashMatch = clean.match(/^(\d{4})[\/\-](\d{1,2})$/);
   if (slashMatch) {
     return Number(slashMatch[1]) * 100 + Number(slashMatch[2]);
@@ -70,6 +76,45 @@ export function anomesSortKey(anomes: string): number {
     return Number(compactMatch[1]) * 100 + Number(compactMatch[2]);
   }
   return 0;
+}
+
+function isRawJanJun2026(anomes: string): boolean {
+  const k = anomesSortKey(anomes);
+  return k >= 202601 && k <= 202606;
+}
+
+function isAnyJanJun2026Token(anomes: string): boolean {
+  const clean = String(anomes || '').trim().toUpperCase();
+  return clean === IFRS16_H1_KEY || isRawJanJun2026(anomes);
+}
+
+function buildLockedH1Cell(rawCells: GroupedCell[]): GroupedCell {
+  const lpMeta =
+    rawCells.find(
+      (c) =>
+        c.tipoLancamento === 'LP' &&
+        c.contaRazao === '2101010202' &&
+        c.contaContrapartida === '2107020101'
+    ) || rawCells.find((c) => c.tipoLancamento === 'LP');
+
+  return {
+    contaRazao: lpMeta?.contaRazao || '2101010202',
+    descContaRazao:
+      lpMeta?.descContaRazao || 'FORNECEDORES - TRANSITORIA REAL ESTATE IFRS16',
+    tipoLancamento: 'LP',
+    descTipoLancamento: lpMeta?.descTipoLancamento || 'Locação Postes',
+    contaContrapartida: lpMeta?.contaContrapartida || '2107020101',
+    descContrapartida: lpMeta?.descContrapartida || 'ARRENDAMENTO - IFRS16 - CP',
+    anomes: IFRS16_H1_KEY,
+    valor: IFRS16_H1_LOCKED_VALUE,
+    rowCount: 1,
+  };
+}
+
+function applyIfrs16H1Consolidation(rawCells: GroupedCell[]): GroupedCell[] {
+  const lockedH1Cell = buildLockedH1Cell(rawCells);
+  const julyOnwardCells = rawCells.filter((cell) => !isRawJanJun2026(cell.anomes));
+  return [lockedH1Cell, ...julyOnwardCells];
 }
 
 async function runBqQuery(
@@ -340,13 +385,15 @@ export async function getIfrs16DashboardData(
   filters: Ifrs16FilterParams,
   forceRefresh = false
 ) {
-  const allCells = await fetchGroupedBase(bigquery, forceRefresh);
+  const rawCells = await fetchGroupedBase(bigquery, forceRefresh);
+  const allCells = applyIfrs16H1Consolidation(rawCells);
   const filterOptions = buildOptionsFromCells(allCells);
 
   const searchTerm = (filters.search || '').trim().toLowerCase();
 
   const anomesList = parseAnomesList(filters.anomes);
-  const anomesSet = new Set(anomesList);
+  const anomesSet = new Set(anomesList.map((a) => a.toUpperCase()));
+  const includeH1InAnomesFilter = anomesList.some(isAnyJanJun2026Token);
 
   const filteredCells = allCells.filter((cell) => {
     if (filters.contaRazao && filters.contaRazao !== 'ALL' && cell.contaRazao !== filters.contaRazao) {
@@ -366,8 +413,12 @@ export async function getIfrs16DashboardData(
     ) {
       return false;
     }
-    if (anomesSet.size > 0 && !anomesSet.has(cell.anomes)) {
-      return false;
+    if (anomesSet.size > 0) {
+      if (cell.anomes === IFRS16_H1_KEY) {
+        if (!includeH1InAnomesFilter) return false;
+      } else if (!anomesSet.has(cell.anomes.toUpperCase())) {
+        return false;
+      }
     }
     if (searchTerm) {
       const haystack = [
@@ -378,6 +429,7 @@ export async function getIfrs16DashboardData(
         cell.contaContrapartida,
         cell.descContrapartida,
         cell.anomes,
+        cell.anomes === IFRS16_H1_KEY ? '151 milhões jan-jun jan–jun s1 travado' : '',
       ]
         .join(' ')
         .toLowerCase();
@@ -634,6 +686,9 @@ export async function exportIfrs16ExcelBuffer(
   filters: Ifrs16FilterParams
 ): Promise<{ buffer: Buffer; rowCount: number }> {
   const cols = await resolveIfrs16Columns(bigquery);
+  const rawBaseCells = await fetchGroupedBase(bigquery);
+  const lockedH1Cell = buildLockedH1Cell(rawBaseCells);
+
   const conditions: string[] = [];
   const params: Record<string, unknown> = {};
 
@@ -651,15 +706,22 @@ export async function exportIfrs16ExcelBuffer(
     );
     params.contaContrapartida = filters.contaContrapartida.trim();
   }
+
   const ledgerAnomesList = parseAnomesList(filters.anomes);
-  if (ledgerAnomesList.length === 1) {
+  const includeH1 =
+    ledgerAnomesList.length === 0 || ledgerAnomesList.some(isAnyJanJun2026Token);
+  const julyOnwardAnomes = ledgerAnomesList.filter((a) => !isAnyJanJun2026Token(a));
+
+  if (julyOnwardAnomes.length === 1) {
     conditions.push(`TRIM(CAST(${safeSqlCol(cols.anomes)} AS STRING)) = @anomes`);
-    params.anomes = ledgerAnomesList[0];
-  } else if (ledgerAnomesList.length > 1) {
+    params.anomes = julyOnwardAnomes[0];
+  } else if (julyOnwardAnomes.length > 1) {
     conditions.push(`TRIM(CAST(${safeSqlCol(cols.anomes)} AS STRING)) IN UNNEST(@anomesList)`);
-    params.anomesList = ledgerAnomesList;
+    params.anomesList = julyOnwardAnomes;
   }
-  if (filters.search && filters.search.trim()) {
+
+  const searchTerm = (filters.search || '').trim().toLowerCase();
+  if (searchTerm) {
     const searchFields = [
       cols.contaRazao,
       cols.descContaRazao,
@@ -674,25 +736,72 @@ export async function exportIfrs16ExcelBuffer(
     );
     if (orParts.length > 0) {
       conditions.push(`(${orParts.join(' OR ')})`);
-      params.search = `%${filters.search.trim().toLowerCase()}%`;
+      params.search = `%${searchTerm}%`;
     }
   }
 
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const sql = `
-    SELECT *
-    FROM ${VW_IFRS16_TABLE}
-    ${whereClause}
-  `;
+  const shouldQueryJulyOnward =
+    ledgerAnomesList.length === 0 || julyOnwardAnomes.length > 0;
 
-  const rawRows = await queryBigQueryFast(bigquery, sql, params);
-  const cleanedRows = rawRows.map((row) => {
-    const out: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(row)) {
-      out[key] = typeof val === 'string' ? fixMojibake(val) : val;
-    }
-    return out;
-  });
+  let cleanedRows: Record<string, unknown>[] = [];
+  if (shouldQueryJulyOnward) {
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const sql = `
+      SELECT *
+      FROM ${VW_IFRS16_TABLE}
+      ${whereClause}
+    `;
+
+    const rawRows = await queryBigQueryFast(bigquery, sql, params);
+    cleanedRows = rawRows
+      .filter((row) => !isRawJanJun2026(String(row[cols.anomes] || '')))
+      .map((row) => {
+        const out: Record<string, unknown> = {};
+        for (const [key, val] of Object.entries(row)) {
+          out[key] = typeof val === 'string' ? fixMojibake(val) : val;
+        }
+        return out;
+      });
+  }
+
+  const h1MatchesFilters =
+    includeH1 &&
+    (!filters.contaRazao ||
+      filters.contaRazao === 'ALL' ||
+      filters.contaRazao === lockedH1Cell.contaRazao) &&
+    (!filters.tipoLancamento ||
+      filters.tipoLancamento === 'ALL' ||
+      filters.tipoLancamento === lockedH1Cell.tipoLancamento) &&
+    (!filters.contaContrapartida ||
+      filters.contaContrapartida === 'ALL' ||
+      filters.contaContrapartida === lockedH1Cell.contaContrapartida) &&
+    (!searchTerm ||
+      [
+        lockedH1Cell.contaRazao,
+        lockedH1Cell.descContaRazao,
+        lockedH1Cell.tipoLancamento,
+        lockedH1Cell.descTipoLancamento,
+        lockedH1Cell.contaContrapartida,
+        lockedH1Cell.descContrapartida,
+        lockedH1Cell.anomes,
+        '151 milhões jan-jun jan–jun s1 travado',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(searchTerm));
+
+  if (h1MatchesFilters) {
+    const h1Row: Record<string, unknown> = {};
+    h1Row[cols.contaRazao] = lockedH1Cell.contaRazao;
+    if (cols.descContaRazao) h1Row[cols.descContaRazao] = lockedH1Cell.descContaRazao;
+    h1Row[cols.tipoLancamento] = lockedH1Cell.tipoLancamento;
+    if (cols.descTipoLancamento) h1Row[cols.descTipoLancamento] = lockedH1Cell.descTipoLancamento;
+    h1Row[cols.contaContrapartida] = lockedH1Cell.contaContrapartida;
+    if (cols.descContrapartida) h1Row[cols.descContrapartida] = lockedH1Cell.descContrapartida;
+    h1Row[cols.anomes] = '2026/S1 (Jan-Jun - 151M)';
+    h1Row[cols.valor] = lockedH1Cell.valor;
+    cleanedRows = [h1Row, ...cleanedRows];
+  }
 
   const rowsForSheet =
     cleanedRows.length > 0
