@@ -1,7 +1,11 @@
 import React from 'react';
 import { RotateCcw, Search, X } from 'lucide-react';
 import { LegalFilterOptions, LegalFilterState } from '../../types/legal';
-import { formatAnomesLabel, formatBrlCompact } from './legalFormatters';
+import {
+  formatAnomesSelectionLabel,
+  formatBrlCompact,
+} from './legalFormatters';
+import { MonthRangeSelector } from '../MonthRangeSelector';
 
 interface LegalFilterBarProps {
   filters: LegalFilterState;
@@ -28,6 +32,13 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
 
   const activeTags: { key: keyof LegalFilterState; label: string; value: string }[] = [];
 
+  if (filters.anomes !== 'ALL') {
+    activeTags.push({
+      key: 'anomes',
+      label: 'Meses',
+      value: formatAnomesSelectionLabel(filters.anomes),
+    });
+  }
   if (filters.empresa !== 'ALL') {
     const match = empresaOptions.find((e) => e.value === filters.empresa);
     activeTags.push({
@@ -114,13 +125,6 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
       value: filters.atribuicao === '__EMPTY__' ? 'Sem Atribuição' : filters.atribuicao,
     });
   }
-  if (filters.anomes !== 'ALL') {
-    activeTags.push({
-      key: 'anomes',
-      label: 'Mês',
-      value: formatAnomesLabel(filters.anomes),
-    });
-  }
   if (filters.search.trim()) {
     activeTags.push({ key: 'search', label: 'Busca', value: `"${filters.search.trim()}"` });
   }
@@ -130,22 +134,15 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
   const labelClass = 'block text-[11px] font-bold text-[#52605A] mb-1 truncate';
 
   return (
-    <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5">
-      {activeTags.length > 0 && (
-        <div className="flex justify-end mb-3">
-          <button
-            type="button"
-            onClick={onReset}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[#52605A] hover:text-[#1E3A32] bg-white hover:bg-[#F3F6F3] border border-[#D5DCD2] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Limpar filtros ({activeTags.length})</span>
-          </button>
-        </div>
-      )}
+    <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5 space-y-3.5">
+      {/* Seletor limpo de meses com destaque em verde clarinho e resumo no cabeçalho */}
+      <MonthRangeSelector
+        value={filters.anomes}
+        onChange={(next) => onChange({ anomes: next })}
+      />
 
-      {/* Linha 1: Empresa (primeiro filtro) + classificações principais de Legal */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+      {/* Linha 1: Empresa + classificações principais de Legal */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label htmlFor="legal-filter-empresa" className={labelClass}>
             Empresa
@@ -226,7 +223,7 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
       </div>
 
       {/* Linha 2: Descrição, País, Centro de Custo e Fornecedor */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label htmlFor="legal-filter-descricao" className={labelClass}>
             Descrição
@@ -304,8 +301,8 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
         </div>
       </div>
 
-      {/* Linha 3: Conta Razão, Competência, Pedido/Contrato e Busca rápida */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Linha 3: Conta Razão, Pedido/Contrato e Busca rápida */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div>
           <label htmlFor="legal-filter-conta" className={labelClass}>
             Conta Razão &amp; Descrição
@@ -320,25 +317,6 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
             {options?.accounts.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="legal-filter-anomes" className={labelClass}>
-            Competência (Mês 2026)
-          </label>
-          <select
-            id="legal-filter-anomes"
-            value={filters.anomes}
-            onChange={(e) => onChange({ anomes: e.target.value })}
-            className={selectClass}
-          >
-            <option value="ALL">Ano Completo / Todos os Meses</option>
-            {options?.months.map((m) => (
-              <option key={m} value={m}>
-                {formatAnomesLabel(m)} ({m})
               </option>
             ))}
           </select>
@@ -391,24 +369,35 @@ export const LegalFilterBar: React.FC<LegalFilterBarProps> = ({
         </div>
       </div>
 
-      {/* Filtros ativos interativos (botões de remoção) */}
+      {/* Filtros ativos interativos */}
       {activeTags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-[#E6EBE4]">
-          <span className="text-[11px] font-semibold text-[#52605A]">Filtros ativos:</span>
-          {activeTags.map((tag) => (
-            <button
-              key={tag.key}
-              type="button"
-              onClick={() =>
-                onChange({ [tag.key]: tag.key === 'search' ? '' : 'ALL' } as Partial<LegalFilterState>)
-              }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-[#315F52] hover:bg-[#274D42] text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span className="text-white/80">{tag.label}:</span>
-              <span className="max-w-[200px] truncate">{tag.value}</span>
-              <X className="w-3 h-3 text-white/80" />
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E6EBE4]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-[#52605A]">Filtros ativos:</span>
+            {activeTags.map((tag) => (
+              <button
+                key={tag.key}
+                type="button"
+                onClick={() =>
+                  onChange({ [tag.key]: tag.key === 'search' ? '' : 'ALL' } as Partial<LegalFilterState>)
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-[#315F52] hover:bg-[#274D42] text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span className="text-white/80">{tag.label}:</span>
+                <span className="max-w-[220px] truncate">{tag.value}</span>
+                <X className="w-3 h-3 text-white/80" />
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-[#52605A] hover:text-[#1E3A32] bg-[#FAFBF9] hover:bg-[#F3F6F3] border border-[#D5DCD2] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Limpar ({activeTags.length})</span>
+          </button>
         </div>
       )}
     </section>

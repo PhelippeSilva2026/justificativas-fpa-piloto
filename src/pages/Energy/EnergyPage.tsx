@@ -14,6 +14,7 @@ import { EnergyUfDrilldown } from '../../components/energy/EnergyUfDrilldown';
 import { EnergyBreakdownGrid } from '../../components/energy/EnergyBreakdownGrid';
 import { EnergyContractsStationsSection } from '../../components/energy/EnergyContractsStationsSection';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
+import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface EnergyPageProps {
   onBackToHub: () => void;
@@ -64,6 +65,15 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
   const [exportError, setExportError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
+  useEffect(() => {
+    void syncStoredCredentialsIfNeeded().then((synced) => {
+      if (synced) setReloadNonce((n) => n + 1);
+    });
+    const onCredsUpdated = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    return () => window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+  }, []);
+
   // Debounce da busca textual para evitar chamadas excessivas durante digitação
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -75,7 +85,7 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
   // Carrega opções de filtros do BigQuery
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/energy/filters', { signal: controller.signal })
+    fetchWithAutoCredSync('/api/energy/filters', { signal: controller.signal })
       .then((res) => res.json())
       .then((json) => {
         if (json?.success && json.data) {
@@ -101,7 +111,7 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
     setIsDashboardLoading(true);
     setDashboardError(null);
 
-    fetch(`/api/energy/dashboard?${filterQueryString}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/energy/dashboard?${filterQueryString}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -143,7 +153,7 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
     const params = buildFilterSearchParams(filters, debouncedSearch);
     params.set('uf', selectedDrillUf);
 
-    fetch(`/api/energy/uf-drill?${params.toString()}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/energy/uf-drill?${params.toString()}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -283,9 +293,10 @@ export const EnergyPage: React.FC<EnergyPageProps> = ({ onBackToHub }) => {
         </div>
       </header>
 
-      {/* Aviso amigável quando a base estiver em atualização */}
+      {/* Aviso de credencial ausente ou base em atualização */}
       {(dashboardError || exportError) && (
         <DatabaseUpdatingNotice
+          errorMessage={dashboardError || exportError}
           onRetry={() => {
             setExportError(null);
             setReloadNonce((n) => n + 1);

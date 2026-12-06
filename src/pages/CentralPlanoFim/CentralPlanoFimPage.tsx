@@ -15,6 +15,8 @@ import { PlanFinFilterBar } from '../../components/planfin/PlanFinFilterBar';
 import { PlanFinKpiStrip } from '../../components/planfin/PlanFinKpiStrip';
 import { PlanFinMatrix } from '../../components/planfin/PlanFinMatrix';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
+import { parseAnomesValues } from '../../utils/anomesRange';
+import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface CentralPlanoFimPageProps {
   onBackToHub: () => void;
@@ -40,8 +42,17 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
+    void syncStoredCredentialsIfNeeded().then((synced) => {
+      if (synced) setReloadNonce((n) => n + 1);
+    });
+    const onCredsUpdated = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    return () => window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/plan-fin/filters', { signal: controller.signal })
+    fetchWithAutoCredSync('/api/plan-fin/filters', { signal: controller.signal })
       .then((res) => res.json())
       .then((json) => {
         if (json?.success && json.data) {
@@ -77,7 +88,7 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
     setIsLoading(true);
     setError(null);
 
-    fetch(`/api/plan-fin/dashboard?${queryString}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/plan-fin/dashboard?${queryString}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -103,7 +114,10 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
       setFilters((prev) => {
         const next = { ...prev, ...patch };
         if (patch.anomes && filterOptions) {
-          const monthInfo = filterOptions.months.find((m) => m.value === patch.anomes);
+          const selected = parseAnomesValues(patch.anomes);
+          const checkKey =
+            selected.length > 0 ? selected[selected.length - 1] : filterOptions.defaultAnomes;
+          const monthInfo = filterOptions.months.find((m) => m.value === checkKey);
           if (monthInfo && !monthInfo.hasFullActual) {
             setScenarioMode((curr) => (curr === 'actual' ? 'fct102' : curr));
           } else if (monthInfo && monthInfo.hasFullActual) {
@@ -218,6 +232,7 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
         {exportError && (
           <DatabaseUpdatingNotice
             compact
+            errorMessage={exportError}
             onRetry={() => {
               setExportError(null);
               setReloadNonce((n) => n + 1);
@@ -234,7 +249,10 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
         />
 
         {error ? (
-          <DatabaseUpdatingNotice onRetry={() => setReloadNonce((n) => n + 1)} />
+          <DatabaseUpdatingNotice
+            errorMessage={error}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+          />
         ) : isLoading && !dashboard ? (
           <div className="bg-white border border-[#D5DCD2] rounded-2xl p-12 flex flex-col items-center justify-center gap-3">
             <Loader2 className="w-6 h-6 animate-spin text-[#315F52]" />
@@ -247,6 +265,7 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
             <PlanFinKpiStrip
               summary={dashboard.summary}
               refMonth={dashboard.refMonth}
+              anomesFilter={filters.anomes}
               scenarioMode={scenarioMode}
             />
 

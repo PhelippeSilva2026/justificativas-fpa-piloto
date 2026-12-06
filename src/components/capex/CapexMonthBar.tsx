@@ -160,7 +160,7 @@ export const CapexMonthBar: React.FC<CapexMonthBarProps> = ({
         className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-11 gap-1 p-1.5 rounded-xl bg-[#F3F6F3] border border-[#D5DCD2] select-none touch-none"
       >
         {months.map((m, idx) => {
-          const isActive = isAllSelected ? false : selectedMonths.includes(m.value);
+          const isActive = isAllSelected || selectedMonths.includes(m.value);
           return (
             <button
               key={m.value}
@@ -168,18 +168,16 @@ export const CapexMonthBar: React.FC<CapexMonthBarProps> = ({
               onPointerDown={(e) => handlePointerDown(idx, e)}
               onPointerEnter={() => handlePointerEnter(idx)}
               title={`${m.label} · ${formatInt(m.rows)} linhas SAP (Clique ou arraste; Ctrl+Clique para avulso)`}
-              className={`flex flex-col items-center justify-center py-2 px-1.5 rounded-lg text-center transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex flex-col items-center justify-center py-2 px-1.5 rounded-lg text-center transition-colors border cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? 'bg-[#315F52] text-white font-bold shadow-2xs'
-                  : isAllSelected
-                  ? 'bg-white text-[#1E3A32] font-semibold border border-[#D5DCD2]/70 hover:border-[#315F52]'
-                  : 'bg-white/60 text-[#52605A] font-medium hover:bg-white hover:text-[#1E3A32]'
+                  ? 'bg-[#E4F2EA] text-[#1D4B3B] border-[#9EC7B2] hover:bg-[#D5ECDF] font-bold shadow-2xs'
+                  : 'bg-white/75 text-[#8E9B95] border-[#E6EBE4] font-medium hover:bg-white hover:text-[#1E3A32]'
               }`}
             >
               <span className="text-xs leading-tight">{m.label}</span>
               <span
                 className={`text-[10px] tabular-nums mt-0.5 ${
-                  isActive ? 'text-white/80' : 'text-[#68756E]'
+                  isActive ? 'text-[#2D6250]' : 'text-[#8E9B95]'
                 }`}
               >
                 {formatInt(Math.round(m.rows / 1000))}k

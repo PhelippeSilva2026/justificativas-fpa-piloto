@@ -16,6 +16,7 @@ import { LegalKpiStrip } from '../../components/legal/LegalKpiStrip';
 import { LegalGovernanceMatrix } from '../../components/legal/LegalGovernanceMatrix';
 import { LegalVendorsPoSection } from '../../components/legal/LegalVendorsPoSection';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
+import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface LegalPageProps {
   onBackToHub: () => void;
@@ -74,6 +75,15 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
+    void syncStoredCredentialsIfNeeded().then((synced) => {
+      if (synced) setReloadNonce((n) => n + 1);
+    });
+    const onCredsUpdated = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    return () => window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+  }, []);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(filters.search);
     }, 300);
@@ -82,7 +92,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/legal/filters', { signal: controller.signal })
+    fetchWithAutoCredSync('/api/legal/filters', { signal: controller.signal })
       .then((res) => res.json())
       .then((json) => {
         if (json?.success && json.data) {
@@ -107,7 +117,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
     setIsDashboardLoading(true);
     setDashboardError(null);
 
-    fetch(`/api/legal/dashboard?${dashboardQueryString}`, {
+    fetchWithAutoCredSync(`/api/legal/dashboard?${dashboardQueryString}`, {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -183,6 +193,8 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
     }
   }, [filters, debouncedSearch]);
 
+  const hasCustomPeriod = filters.anomes !== 'ALL';
+
   return (
     <div className="min-h-full bg-[#F4F6F4] text-[#1E3A32]">
       <div className="w-full px-5 sm:px-7 lg:px-8 py-6 flex flex-col space-y-6 pb-12">
@@ -211,13 +223,25 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {/* Alternância YTD vs FY para cálculo de Disponível */}
-            <div className="inline-flex items-center p-1 bg-white border border-[#D5DCD2] rounded-xl shadow-2xs">
+            {/* Alternância YTD vs FY para cálculo de Disponível (quando Competência está em Ano Completo) */}
+            <div
+              title={
+                hasCustomPeriod
+                  ? 'Competência personalizada selecionada nos filtros abaixo'
+                  : 'Alternar escopo dos cards entre YTD e Ano Completo (FY)'
+              }
+              className={`inline-flex items-center p-1 bg-white border border-[#D5DCD2] rounded-xl shadow-2xs ${
+                hasCustomPeriod ? 'opacity-55' : ''
+              }`}
+            >
               <button
                 type="button"
+                disabled={hasCustomPeriod}
                 onClick={() => setCompareScope('ytd')}
-                className={`px-3 py-1.5 text-xs font-extrabold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  compareScope === 'ytd'
+                className={`px-3 py-1.5 text-xs font-extrabold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  hasCustomPeriod ? 'cursor-not-allowed' : 'cursor-pointer'
+                } ${
+                  !hasCustomPeriod && compareScope === 'ytd'
                     ? 'bg-[#315F52] text-white'
                     : 'text-[#52605A] hover:text-[#1E3A32]'
                 }`}
@@ -226,9 +250,12 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
               </button>
               <button
                 type="button"
+                disabled={hasCustomPeriod}
                 onClick={() => setCompareScope('fy')}
-                className={`px-3 py-1.5 text-xs font-extrabold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  compareScope === 'fy'
+                className={`px-3 py-1.5 text-xs font-extrabold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  hasCustomPeriod ? 'cursor-not-allowed' : 'cursor-pointer'
+                } ${
+                  !hasCustomPeriod && compareScope === 'fy'
                     ? 'bg-[#315F52] text-white'
                     : 'text-[#52605A] hover:text-[#1E3A32]'
                 }`}
@@ -266,6 +293,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
         {exportError && (
           <DatabaseUpdatingNotice
             compact
+            errorMessage={exportError}
             onRetry={() => {
               setExportError(null);
               setReloadNonce((n) => n + 1);
@@ -281,23 +309,29 @@ export const LegalPage: React.FC<LegalPageProps> = ({ onBackToHub }) => {
           onReset={handleResetFilters}
         />
 
-        {/* Estado de atualização do banco ou carregamento */}
+        {/* Estado de erro de credencial, atualização do banco ou carregamento */}
         {dashboardError ? (
-          <DatabaseUpdatingNotice onRetry={() => setReloadNonce((n) => n + 1)} />
+          <DatabaseUpdatingNotice
+            errorMessage={dashboardError}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+          />
         ) : isDashboardLoading && !dashboard ? (
           <div className="bg-white border border-[#D5DCD2] rounded-2xl p-12 flex flex-col items-center justify-center gap-3">
             <Loader2 className="w-6 h-6 animate-spin text-[#315F52]" />
             <p className="text-xs font-semibold text-[#52605A]">
-              Consolidando dados de Legal (BGT, ACTUAL, FCST 8+4/4+8)...
+              Consolidando dados de Legal (FCST 10+2, ACTUAL, BGT)...
             </p>
           </div>
         ) : dashboard ? (
           <>
-            {/* KPIs Executivos */}
+            {/* 3 KPIs Executivos: Forecast 10+2 (+ BGT discreto), Realizado, Disponível (FCST - Realizado) */}
             <LegalKpiStrip
               summary={dashboard.summary}
               maxActMonth={dashboard.maxActMonth}
               compareScope={compareScope}
+              anomesFilter={filters.anomes}
+              selectedMonthsCount={dashboard.selectedMonthsCount}
+              hasFct102={dashboard.hasFct102}
             />
 
             {/* Tabela Hierárquica Executiva: Diretoria (drill-down Gerência), Gerência, Descrição e Classificação FP&A */}

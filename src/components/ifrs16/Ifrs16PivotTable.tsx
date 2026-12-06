@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Ifrs16FilterState, Ifrs16PivotAccount } from '../../types/ifrs16';
+import { parseAnomesValues } from '../../utils/anomesRange';
 
 interface Ifrs16PivotTableProps {
   pivotAccounts: Ifrs16PivotAccount[];
@@ -184,12 +185,17 @@ export const Ifrs16PivotTable: React.FC<Ifrs16PivotTableProps> = ({
                 </th>
                 <th className="py-2.5 px-3 min-w-[200px]">Descrição</th>
                 {monthColumns.map((m) => {
-                  const isMonthSelected = filters.anomes === m;
+                  const selectedList = parseAnomesValues(filters.anomes);
+                  const isMonthSelected = selectedList.includes(m);
                   return (
                     <th key={m} className="py-2 px-2.5 text-right border-l border-white/15">
                       <button
                         type="button"
-                        onClick={() => onSelectFilter({ anomes: isMonthSelected ? 'ALL' : m })}
+                        onClick={() =>
+                          onSelectFilter({
+                            anomes: isMonthSelected && selectedList.length === 1 ? 'ALL' : m,
+                          })
+                        }
                         className={`font-bold cursor-pointer hover:underline ${
                           isMonthSelected ? 'underline text-emerald-200' : 'text-white'
                         }`}

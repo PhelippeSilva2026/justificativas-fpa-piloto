@@ -14,6 +14,7 @@ import { FinancialModuleId, FINANCIAL_MODULES, PlatformPageId } from './config/m
 import { trackPageAccess } from './utils/accessTracker';
 import { PlatformPageRouter } from './components/PlatformPageRouter';
 import { DatabaseUpdatingNotice } from './components/DatabaseUpdatingNotice';
+import { GCP_CREDENTIALS_UPDATED_EVENT, syncStoredCredentialsIfNeeded } from './utils/gcpCredentialsSync';
 import { UserIdentityGate } from './components/UserIdentityGate';
 import { Navbar } from './components/Navbar';
 import { OrganizationFilterCard } from './components/OrganizationFilterCard';
@@ -265,6 +266,8 @@ export default function App() {
     setIsAutoLoadingGcp(true);
     setGcpLoadError(null);
     try {
+      await syncStoredCredentialsIfNeeded();
+
       // Pré-carrega em paralelo as justificativas históricas para resposta imediata
       (['nio', 'vtal', 'tecto'] as CompanyId[]).forEach((cid) => {
         fetch(`/api/gcp/justifications/load-company?companyId=${cid}&period=${encodeURIComponent(selectedPeriod)}${forceRefresh ? '&refresh=1' : ''}`)
@@ -338,6 +341,13 @@ export default function App() {
 
   useEffect(() => {
     loadAllFromGcp(false);
+    const onCredsUpdated = () => {
+      loadAllFromGcp(true);
+    };
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    return () => {
+      window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    };
   }, []);
 
   // Registra silenciosamente a página/empresa acessada para o painel de monitoramento Admin
@@ -1305,6 +1315,7 @@ export default function App() {
             {/* AVISO DE BASE EM ATUALIZAÇÃO QUANDO NÃO HOUVER LINHAS CARREGADAS */}
             {!isAutoLoadingGcp && workbook.rows.length === 0 && (
               <DatabaseUpdatingNotice
+                errorMessage={gcpLoadError}
                 onRetry={() => loadAllFromGcp(true)}
                 retryLabel="Atualizar base"
                 secondaryAction={

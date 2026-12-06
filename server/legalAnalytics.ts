@@ -3,6 +3,20 @@ import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
 
 const DRE_FINAL_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL`';
+const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
+
+export function parseAnomesList(raw?: string): string[] {
+  if (!raw || raw === 'ALL') return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(raw).split(',')) {
+    const clean = part.trim();
+    if (!clean || clean === 'ALL' || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
 
 export interface LegalFilterParams {
   empresa?: string;
@@ -100,13 +114,19 @@ function buildLegalWhereClause(
     params.ledgerTipo = filters.ledgerTipo.trim();
   } else {
     conditions.push(
-      "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 8+4', 'FCST 4+8')"
+      "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 8+4', 'FCST 4+8', 'FCST 10+2 BANCO', 'FCST 10+2')"
     );
   }
 
-  if (!options.skipAnomes && filters.anomes && filters.anomes !== 'ALL') {
-    conditions.push('TRIM(anomes) = @anomes');
-    params.anomes = filters.anomes.trim();
+  const anomesList = parseAnomesList(filters.anomes);
+  if (!options.skipAnomes && anomesList.length > 0) {
+    if (anomesList.length === 1) {
+      conditions.push('TRIM(anomes) = @anomes');
+      params.anomes = anomesList[0];
+    } else {
+      conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+      params.anomesList = anomesList;
+    }
   }
 
   if (filters.empresa && filters.empresa !== 'ALL') {
@@ -226,6 +246,111 @@ function buildLegalWhereClause(
   }
 
   return {
+    whereSql: conditions.join(' AND '),
+    params,
+  };
+}
+
+function buildLegalExecWhereClause(
+  filters: LegalFilterParams,
+  options: { skipAnomes?: boolean; allowedCcs?: string[] | null } = {}
+): {
+  canMatch: boolean;
+  whereSql: string;
+  params: Record<string, unknown>;
+} {
+  // Filtros exclusivos de lançamentos detalhados não existem na tabela executiva
+  const hasLedgerOnlyFilter =
+    (filters.fornecedor && filters.fornecedor !== 'ALL') ||
+    (filters.pedidoCompra && filters.pedidoCompra !== 'ALL') ||
+    (filters.atribuicao && filters.atribuicao !== 'ALL');
+
+  if (hasLedgerOnlyFilter) {
+    return { canMatch: false, whereSql: '1 = 0', params: {} };
+  }
+
+  if (options.allowedCcs && options.allowedCcs.length === 0) {
+    return { canMatch: false, whereSql: '1 = 0', params: {} };
+  }
+
+  const conditions: string[] = [
+    "UPPER(TRIM(AREA)) = 'LEGAL'",
+    "UPPER(TRIM(TIPO)) IN ('FCST 10+2 BANCO', 'FCST 10+2')",
+  ];
+  const params: Record<string, unknown> = {};
+
+  if (options.allowedCcs && options.allowedCcs.length > 0) {
+    conditions.push('UPPER(TRIM(centro_custo)) IN UNNEST(@allowedCcs)');
+    params.allowedCcs = options.allowedCcs;
+  }
+
+  const anomesList = parseAnomesList(filters.anomes);
+  if (!options.skipAnomes && anomesList.length > 0) {
+    if (anomesList.length === 1) {
+      conditions.push('TRIM(anomes) = @anomes');
+      params.anomes = anomesList[0];
+    } else {
+      conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+      params.anomesList = anomesList;
+    }
+  }
+
+  if (filters.empresa && filters.empresa !== 'ALL' && !options.allowedCcs) {
+    const emp = filters.empresa.trim().toUpperCase();
+    if (emp === '__EMPTY__') {
+      conditions.push("NULLIF(TRIM(NIVEL_2), '') IS NULL");
+    } else if (emp === 'BR10') {
+      conditions.push("UPPER(TRIM(COALESCE(NIVEL_2, ''))) IN ('V.TAL', 'VTAL', 'BR10')");
+    } else if (emp === 'BR20') {
+      conditions.push("UPPER(TRIM(COALESCE(NIVEL_2, ''))) IN ('NIO', 'BR20')");
+    } else if (emp === 'BR30') {
+      conditions.push("UPPER(TRIM(COALESCE(NIVEL_2, ''))) IN ('TECTO', 'BR30')");
+    } else if (emp === 'GNET' || emp === 'GLOBENET') {
+      conditions.push("UPPER(TRIM(COALESCE(NIVEL_2, ''))) IN ('GLOBENET', 'GNET')");
+    } else {
+      conditions.push('UPPER(TRIM(NIVEL_2)) = @empresaExec');
+      params.empresaExec = emp;
+    }
+  }
+
+  if (filters.classificacao && filters.classificacao !== 'ALL') {
+    if (filters.classificacao === '__EMPTY__') {
+      conditions.push("NULLIF(TRIM(CLASSIFICACAO_FPA), '') IS NULL");
+    } else {
+      conditions.push('TRIM(CLASSIFICACAO_FPA) = @classificacao');
+      params.classificacao = filters.classificacao.trim();
+    }
+  }
+
+  if (filters.centroCusto && filters.centroCusto !== 'ALL') {
+    if (filters.centroCusto === '__EMPTY__') {
+      conditions.push("NULLIF(TRIM(centro_custo), '') IS NULL");
+    } else {
+      conditions.push('UPPER(TRIM(centro_custo)) = @centroCusto');
+      params.centroCusto = filters.centroCusto.trim().toUpperCase();
+    }
+  }
+
+  if (filters.contaRazao && filters.contaRazao !== 'ALL') {
+    conditions.push(
+      "COALESCE(NULLIF(TRIM(conta_do_razao), ''), COALESCE(NULLIF(TRIM(CONTA), ''), 'Sem Conta')) = @contaRazao"
+    );
+    params.contaRazao = filters.contaRazao.trim();
+  }
+
+  if (filters.search && filters.search.trim()) {
+    conditions.push(`(
+      LOWER(COALESCE(CLASSIFICACAO_FPA, '')) LIKE @searchLike
+      OR LOWER(COALESCE(centro_custo, '')) LIKE @searchLike
+      OR LOWER(COALESCE(DESCRICAO_CENTRO_DE_CUSTO, '')) LIKE @searchLike
+      OR LOWER(COALESCE(conta_do_razao, '')) LIKE @searchLike
+      OR LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE @searchLike
+    )`);
+    params.searchLike = `%${filters.search.trim().toLowerCase()}%`;
+  }
+
+  return {
+    canMatch: true,
     whereSql: conditions.join(' AND '),
     params,
   };
@@ -489,31 +614,90 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
   );
   const maxActMonth = Math.min(12, Math.max(1, intVal(maxActRow?.max_act_month || 11)));
 
-  let refMonth = maxActMonth;
-  if (filters.anomes && filters.anomes !== 'ALL') {
-    const parsedMonth = Number(filters.anomes.split('/')[1]);
-    if (Number.isFinite(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12) {
-      refMonth = Math.trunc(parsedMonth);
-    }
+  const selectedAnomes = parseAnomesList(filters.anomes);
+  const selectedMonthNums = Array.from(
+    new Set(
+      selectedAnomes
+        .map((m) => Number(m.split('/')[1]))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 12)
+        .map((n) => Math.trunc(n))
+    )
+  ).sort((a, b) => a - b);
+
+  const refMonth =
+    selectedMonthNums.length > 0 ? selectedMonthNums[selectedMonthNums.length - 1] : maxActMonth;
+
+  const hasPeriodSelection = selectedMonthNums.length > 0;
+  const periodExpr = hasPeriodSelection
+    ? `${MONTH_EXPR} IN UNNEST(@selectedMonthNums)`
+    : `${MONTH_EXPR} = ${refMonth}`;
+  const paramsNoMonthWithPeriod: Record<string, unknown> = hasPeriodSelection
+    ? { ...paramsNoMonth, selectedMonthNums }
+    : paramsNoMonth;
+
+  const needsCcScopeForExec =
+    (filters.empresa && filters.empresa !== 'ALL') ||
+    (filters.diretoria && filters.diretoria !== 'ALL') ||
+    (filters.gerencia && filters.gerencia !== 'ALL') ||
+    (filters.descricao && filters.descricao !== 'ALL') ||
+    (filters.pais && filters.pais !== 'ALL');
+
+  // Mapa de CC -> (Diretoria, Gerência, Descrição) para agregar FCST 10+2 da tabela executiva
+  const ccMetaRows = await runBqQuery(
+    bigquery,
+    `SELECT UPPER(TRIM(centro_custo)) AS cc,
+            ANY_VALUE((${DIRETORIA_EXPR})) AS diretoria,
+            ANY_VALUE((${GERENCIA_EXPR})) AS gerencia,
+            ANY_VALUE((${DESCRICAO_EXPR})) AS descricao
+     FROM ${DRE_FINAL_TABLE}
+     WHERE ${needsCcScopeForExec ? whereNoMonthSql : "UPPER(TRIM(AREA)) = 'LEGAL'"}
+       AND NULLIF(TRIM(centro_custo), '') IS NOT NULL
+     GROUP BY 1`,
+    needsCcScopeForExec ? paramsNoMonth : {}
+  );
+
+  const ccMetaMap = new Map<string, { diretoria: string; gerencia: string; descricao: string }>();
+  const allowedExecCcs: string[] = [];
+  for (const r of ccMetaRows) {
+    const cc = String(r.cc || '').trim().toUpperCase();
+    if (!cc) continue;
+    allowedExecCcs.push(cc);
+    ccMetaMap.set(cc, {
+      diretoria: fixMojibake(r.diretoria) || 'Sem Diretoria',
+      gerencia: fixMojibake(r.gerencia) || 'Sem Gerência',
+      descricao: fixMojibake(r.descricao) || 'Sem Descrição',
+    });
   }
+
+  const execNoMonthFilter = buildLegalExecWhereClause(filters, {
+    skipAnomes: true,
+    allowedCcs: needsCcScopeForExec ? allowedExecCcs : null,
+  });
 
   // Em Legal, o OPEX é apresentado com sinal positivo (-1 * valor DRE)
   const scenarioCols = `
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_fy,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_total,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_total,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 4+8' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct48_total
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 4+8' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct48_total,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) IN ('FCST 10+2 BANCO', 'FCST 10+2') THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_total
   `;
 
   const scenarioColsWithYtd = `
     ${scenarioCols},
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_month,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_month,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) IN ('FCST 10+2 BANCO', 'FCST 10+2') AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_month,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_ytd,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_ytd
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_ytd,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) IN ('FCST 10+2 BANCO', 'FCST 10+2') AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_ytd
   `;
+
+  const summaryParams: Record<string, unknown> = hasPeriodSelection
+    ? { ...params, selectedMonthNums }
+    : params;
 
   const [
     summaryRows,
@@ -524,6 +708,7 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
     bySupplierRows,
     byPoRows,
     byTextAtribRows,
+    execFct102Rows,
   ] = await Promise.all([
     runBqQuery(
       bigquery,
@@ -543,9 +728,9 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
          COUNTIF(UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND NULLIF(TRIM(atribuicao), '') IS NOT NULL) AS act_rows_with_atrib
        FROM ${DRE_FINAL_TABLE}
        WHERE ${whereSql}`,
-      params
+      summaryParams
     ),
-    // Diretoria -> Gerência (usa whereNoMonthSql para manter Mês e YTD lado a lado coerentes!)
+    // Diretoria -> Gerência (usa whereNoMonthSql para manter Período e YTD lado a lado coerentes!)
     runBqQuery(
       bigquery,
       `SELECT
@@ -557,8 +742,8 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
        FROM ${DRE_FINAL_TABLE}
        WHERE ${whereNoMonthSql}
        GROUP BY 1, 2
-       ORDER BY ABS(bgt_ytd) + ABS(act_ytd) DESC`,
-      paramsNoMonth
+       ORDER BY ABS(fct102_ytd) + ABS(bgt_ytd) + ABS(act_ytd) DESC`,
+      paramsNoMonthWithPeriod
     ),
     // Gerência -> Descrição
     runBqQuery(
@@ -573,8 +758,8 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
        FROM ${DRE_FINAL_TABLE}
        WHERE ${whereNoMonthSql}
        GROUP BY 1, 3
-       ORDER BY ABS(bgt_ytd) + ABS(act_ytd) DESC`,
-      paramsNoMonth
+       ORDER BY ABS(fct102_ytd) + ABS(bgt_ytd) + ABS(act_ytd) DESC`,
+      paramsNoMonthWithPeriod
     ),
     // Descrição -> Classificação FP&A
     runBqQuery(
@@ -590,8 +775,8 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
        FROM ${DRE_FINAL_TABLE}
        WHERE ${whereNoMonthSql}
        GROUP BY 1, 4
-       ORDER BY ABS(bgt_ytd) + ABS(act_ytd) DESC`,
-      paramsNoMonth
+       ORDER BY ABS(fct102_ytd) + ABS(bgt_ytd) + ABS(act_ytd) DESC`,
+      paramsNoMonthWithPeriod
     ),
     // Classificação FP&A consolidada (o drill abre justificativas do mês e visão YTD)
     runBqQuery(
@@ -603,8 +788,8 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
        FROM ${DRE_FINAL_TABLE}
        WHERE ${whereNoMonthSql}
        GROUP BY 1
-       ORDER BY ABS(bgt_ytd) + ABS(act_ytd) DESC`,
-      paramsNoMonth
+       ORDER BY ABS(fct102_ytd) + ABS(bgt_ytd) + ABS(act_ytd) DESC`,
+      paramsNoMonthWithPeriod
     ),
     runBqQuery(
       bigquery,
@@ -666,30 +851,118 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
        LIMIT 80`,
       params
     ),
+    execNoMonthFilter.canMatch
+      ? runBqQuery(
+          bigquery,
+          `SELECT
+             UPPER(TRIM(centro_custo)) AS cc,
+             COALESCE(NULLIF(TRIM(CLASSIFICACAO_FPA), ''), 'Sem Classificação') AS classificacao,
+             ${MONTH_EXPR} AS month_num,
+             COALESCE(SUM(-COALESCE(valor, 0)), 0) AS fct102
+           FROM ${DRE_EXEC_TABLE}
+           WHERE ${execNoMonthFilter.whereSql}
+           GROUP BY 1, 2, 3`,
+          execNoMonthFilter.params
+        )
+      : Promise.resolve([]),
   ]);
 
-  const mapScenarioMetrics = (r: Record<string, unknown>, useYtdForAct = true) => {
+  // Agrega FCST 10+2 BANCO da DRE_FINAL_EXECUTIVA (fallback caso DRE_FINAL não traga FCST 10+2)
+  const selectedMonthSet = new Set(selectedMonthNums);
+  const execSummaryAgg = { month: 0, ytd: 0, fy: 0 };
+  const execDirGerAgg = new Map<string, { month: number; ytd: number; fy: number }>();
+  const execGerDescAgg = new Map<string, { month: number; ytd: number; fy: number }>();
+  const execDescClassifAgg = new Map<string, { month: number; ytd: number; fy: number }>();
+  const execClassifAgg = new Map<string, { month: number; ytd: number; fy: number }>();
+
+  const addExecAgg = (
+    map: Map<string, { month: number; ytd: number; fy: number }>,
+    key: string,
+    val: number,
+    mNum: number
+  ) => {
+    const prev = map.get(key) || { month: 0, ytd: 0, fy: 0 };
+    const inPeriod = hasPeriodSelection ? selectedMonthSet.has(mNum) : mNum === refMonth;
+    if (inPeriod) prev.month += val;
+    if (mNum >= 1 && mNum <= refMonth) prev.ytd += val;
+    prev.fy += val;
+    map.set(key, prev);
+  };
+
+  for (const r of execFct102Rows) {
+    const cc = String(r.cc || '').trim().toUpperCase();
+    const classif = fixMojibake(r.classificacao) || 'Sem Classificação';
+    const mNum = intVal(r.month_num);
+    const val = numVal(r.fct102);
+    if (Math.abs(val) < 1e-6) continue;
+
+    const meta = ccMetaMap.get(cc) || {
+      diretoria: 'Sem Diretoria',
+      gerencia: 'Sem Gerência',
+      descricao: 'Sem Descrição',
+    };
+
+    const inPeriod = hasPeriodSelection ? selectedMonthSet.has(mNum) : mNum === refMonth;
+    if (inPeriod) execSummaryAgg.month += val;
+    if (mNum >= 1 && mNum <= refMonth) execSummaryAgg.ytd += val;
+    execSummaryAgg.fy += val;
+
+    addExecAgg(execDirGerAgg, `${meta.diretoria}::${meta.gerencia}`, val, mNum);
+    addExecAgg(execGerDescAgg, `${meta.gerencia}::${meta.descricao}`, val, mNum);
+    addExecAgg(execDescClassifAgg, `${meta.descricao}::${classif}`, val, mNum);
+    addExecAgg(execClassifAgg, classif, val, mNum);
+  }
+
+  const s = summaryRows[0] || {};
+  const hasDreFinalFct102 = Math.abs(numVal(s.fct102_total)) > 0.01;
+  const hasExecFct102 = execFct102Rows.length > 0 && Math.abs(execSummaryAgg.fy) > 0.01;
+  const hasFct102 = hasDreFinalFct102 || hasExecFct102;
+
+  const mapScenarioMetrics = (
+    r: Record<string, unknown>,
+    useYtdForAct = true,
+    execBucket?: { month: number; ytd: number; fy: number }
+  ) => {
     const rowBgtMonth = numVal(r.bgt_month);
     const rowActMonth = numVal(r.act_month);
     const rowFct84Month = numVal(r.fct84_month);
     const rowBgtFy = numVal(r.bgt_fy);
     const rowBgtYtd = numVal(r.bgt_ytd);
-    const rowAct = useYtdForAct ? numVal(r.act_ytd) : numVal(r.act_total);
+    const rowActYtd = numVal(r.act_ytd);
+    const rowAct = useYtdForAct ? rowActYtd : numVal(r.act_total);
     const rowFct84 = numVal(r.fct84_total);
     const rowFct84Ytd = numVal(r.fct84_ytd);
     const rowFct48 = numVal(r.fct48_total);
+
+    const rowFct102Month = hasDreFinalFct102
+      ? numVal(r.fct102_month)
+      : execBucket?.month ?? 0;
+    const rowFct102Ytd = hasDreFinalFct102
+      ? numVal(r.fct102_ytd)
+      : execBucket?.ytd ?? 0;
+    const rowFct102Total = hasDreFinalFct102
+      ? numVal(r.fct102_total)
+      : execBucket?.fy ?? 0;
+
     return {
       bgtMonth: rowBgtMonth,
       actMonth: rowActMonth,
-      disponivelMonth: rowBgtMonth - rowActMonth,
+      disponivelMonth: rowFct102Month - rowActMonth,
       fct84Month: rowFct84Month,
+      fct102Month: rowFct102Month,
+      disponivelFcstMonth: rowFct102Month - rowActMonth,
       bgtFy: rowBgtFy,
       bgtYtd: rowBgtYtd,
       actTotal: rowAct,
-      disponivelFy: rowBgtFy - rowAct,
-      disponivelYtd: rowBgtYtd - rowAct,
+      actYtd: rowActYtd,
+      disponivelFy: rowFct102Total - rowAct,
+      disponivelYtd: rowFct102Ytd - rowActYtd,
       fct84Total: rowFct84,
       fct84Ytd: rowFct84Ytd,
+      fct102Total: rowFct102Total,
+      fct102Ytd: rowFct102Ytd,
+      disponivelFcstFy: rowFct102Total - rowAct,
+      disponivelFcstYtd: rowFct102Ytd - rowActYtd,
       fct48Total: rowFct48,
     };
   };
@@ -700,13 +973,20 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
     actMonth: 0,
     disponivelMonth: 0,
     fct84Month: 0,
+    fct102Month: 0,
+    disponivelFcstMonth: 0,
     bgtFy: 0,
     bgtYtd: 0,
     actTotal: 0,
+    actYtd: 0,
     disponivelFy: 0,
     disponivelYtd: 0,
     fct84Total: 0,
     fct84Ytd: 0,
+    fct102Total: 0,
+    fct102Ytd: 0,
+    disponivelFcstFy: 0,
+    disponivelFcstYtd: 0,
     fct48Total: 0,
   });
 
@@ -715,13 +995,20 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
     target.actMonth += src.actMonth;
     target.disponivelMonth += src.disponivelMonth;
     target.fct84Month += src.fct84Month;
+    target.fct102Month += src.fct102Month;
+    target.disponivelFcstMonth += src.disponivelFcstMonth;
     target.bgtFy += src.bgtFy;
     target.bgtYtd += src.bgtYtd;
     target.actTotal += src.actTotal;
+    target.actYtd += src.actYtd;
     target.disponivelFy += src.disponivelFy;
     target.disponivelYtd += src.disponivelYtd;
     target.fct84Total += src.fct84Total;
     target.fct84Ytd += src.fct84Ytd;
+    target.fct102Total += src.fct102Total;
+    target.fct102Ytd += src.fct102Ytd;
+    target.disponivelFcstFy += src.disponivelFcstFy;
+    target.disponivelFcstYtd += src.disponivelFcstYtd;
     target.fct48Total += src.fct48Total;
   };
 
@@ -747,7 +1034,7 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
   for (const r of dirGerRows) {
     const dir = fixMojibake(r.diretoria) || 'Sem Diretoria';
     const ger = fixMojibake(r.gerencia) || 'Sem Gerência';
-    const m = mapScenarioMetrics(r, true);
+    const m = mapScenarioMetrics(r, true, execDirGerAgg.get(`${dir}::${ger}`));
     let entry = dirMap.get(dir);
     if (!entry) {
       entry = { diretoria: dir, ccsCount: 0, actRows: 0, metrics: emptyMetrics(), children: [] };
@@ -774,11 +1061,11 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
       actRows: d.actRows,
       ...d.metrics,
       children: d.children.sort(
-        (a, b) => Math.abs(b.bgtYtd) + Math.abs(b.actTotal) - (Math.abs(a.bgtYtd) + Math.abs(a.actTotal))
+        (a, b) => Math.abs(b.fct102Ytd) + Math.abs(b.actTotal) - (Math.abs(a.fct102Ytd) + Math.abs(a.actTotal))
       ),
     }))
     .sort(
-      (a, b) => Math.abs(b.bgtYtd) + Math.abs(b.actTotal) - (Math.abs(a.bgtYtd) + Math.abs(a.actTotal))
+      (a, b) => Math.abs(b.fct102Ytd) + Math.abs(b.actTotal) - (Math.abs(a.fct102Ytd) + Math.abs(a.actTotal))
     );
 
   // 2. Gerência -> Descrição
@@ -805,7 +1092,7 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
     const ger = fixMojibake(r.gerencia) || 'Sem Gerência';
     const dir = fixMojibake(r.diretoria) || 'Sem Diretoria';
     const desc = fixMojibake(r.descricao) || 'Sem Descrição';
-    const m = mapScenarioMetrics(r, true);
+    const m = mapScenarioMetrics(r, true, execGerDescAgg.get(`${ger}::${desc}`));
     let entry = gerMap.get(ger);
     if (!entry) {
       entry = {
@@ -840,11 +1127,11 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
       actRows: g.actRows,
       ...g.metrics,
       children: g.children.sort(
-        (a, b) => Math.abs(b.bgtYtd) + Math.abs(b.actTotal) - (Math.abs(a.bgtYtd) + Math.abs(a.actTotal))
+        (a, b) => Math.abs(b.fct102Ytd) + Math.abs(b.actTotal) - (Math.abs(a.fct102Ytd) + Math.abs(a.actTotal))
       ),
     }))
     .sort(
-      (a, b) => Math.abs(b.bgtYtd) + Math.abs(b.actTotal) - (Math.abs(a.bgtYtd) + Math.abs(a.actTotal))
+      (a, b) => Math.abs(b.fct102Ytd) + Math.abs(b.actTotal) - (Math.abs(a.fct102Ytd) + Math.abs(a.actTotal))
     );
 
   // 3. Descrição -> Classificação FP&A
@@ -873,7 +1160,7 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
     const dir = fixMojibake(r.diretoria) || 'Sem Diretoria';
     const ger = fixMojibake(r.gerencia) || 'Sem Gerência';
     const classif = fixMojibake(r.classificacao) || 'Sem Classificação';
-    const m = mapScenarioMetrics(r, true);
+    const m = mapScenarioMetrics(r, true, execDescClassifAgg.get(`${desc}::${classif}`));
     let entry = descMap.get(desc);
     if (!entry) {
       entry = {
@@ -910,18 +1197,18 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
       actRows: d.actRows,
       ...d.metrics,
       children: d.children.sort(
-        (a, b) => Math.abs(b.bgtYtd) + Math.abs(b.actTotal) - (Math.abs(a.bgtYtd) + Math.abs(a.actTotal))
+        (a, b) => Math.abs(b.fct102Ytd) + Math.abs(b.actTotal) - (Math.abs(a.fct102Ytd) + Math.abs(a.actTotal))
       ),
     }))
     .sort(
-      (a, b) => Math.abs(b.bgtYtd) + Math.abs(b.actTotal) - (Math.abs(a.bgtYtd) + Math.abs(a.actTotal))
+      (a, b) => Math.abs(b.fct102Ytd) + Math.abs(b.actTotal) - (Math.abs(a.fct102Ytd) + Math.abs(a.actTotal))
     );
 
   // 4. Classificação FP&A (sem drill de contas — drill exibe justificativas do mês e YTD)
   const byClassification = classifAccountRows
     .map((r) => {
       const classificacao = fixMojibake(r.classificacao) || 'Sem Classificação';
-      const m = mapScenarioMetrics(r, true);
+      const m = mapScenarioMetrics(r, true, execClassifAgg.get(classificacao));
       return {
         classificacao,
         actRows: intVal(r.act_rows),
@@ -930,15 +1217,21 @@ export async function getLegalDashboardData(bigquery: BigQuery, filters: LegalFi
       };
     })
     .sort(
-      (a, b) => Math.abs(b.bgtYtd) + Math.abs(b.actTotal) - (Math.abs(a.bgtYtd) + Math.abs(a.actTotal))
+      (a, b) => Math.abs(b.fct102Ytd) + Math.abs(b.actTotal) - (Math.abs(a.fct102Ytd) + Math.abs(a.actTotal))
     );
 
-  const s = summaryRows[0] || {};
-  const summaryMetrics = mapScenarioMetrics(s, false);
+  // Quando há seleção de meses no filtro Competência, whereSql já filtra DRE_FINAL para os meses escolhidos;
+  // ajustamos execBucket.fy para o total dos meses selecionados (execSummaryAgg.month) para manter coerência 1:1.
+  const summaryExecBucket = hasPeriodSelection
+    ? { month: execSummaryAgg.month, ytd: execSummaryAgg.month, fy: execSummaryAgg.month }
+    : execSummaryAgg;
+  const summaryMetrics = mapScenarioMetrics(s, false, summaryExecBucket);
 
   const data = {
     maxActMonth,
     refMonth,
+    hasFct102,
+    selectedMonthsCount: selectedMonthNums.length,
     summary: {
       totalRows: intVal(s.total_rows),
       actRows: intVal(s.act_rows),

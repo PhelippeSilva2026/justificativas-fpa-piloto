@@ -1,7 +1,9 @@
 import React from 'react';
 import { RotateCcw, Search, X } from 'lucide-react';
 import { B2bFilterOptions, B2bFilterState, B2bHrMode } from '../../types/b2b';
-import { formatAnomesLabel, formatBrlCompact } from './b2bFormatters';
+import { formatBrlCompact } from './b2bFormatters';
+import { MonthRangeSelector } from '../MonthRangeSelector';
+import { formatAnomesSelectionLabel } from '../../utils/anomesRange';
 
 interface B2bFilterBarProps {
   filters: B2bFilterState;
@@ -94,8 +96,8 @@ export const B2bFilterBar: React.FC<B2bFilterBarProps> = ({
   if (filters.anomes !== 'ALL') {
     activeTags.push({
       key: 'anomes',
-      label: 'Mês',
-      value: formatAnomesLabel(filters.anomes),
+      label: 'Meses',
+      value: formatAnomesSelectionLabel(filters.anomes),
     });
   }
   if (filters.search.trim()) {
@@ -151,8 +153,14 @@ export const B2bFilterBar: React.FC<B2bFilterBarProps> = ({
         )}
       </div>
 
-      {/* Linha 1: Governança B2B (Diretoria, Responsável, CC) + Competência */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Seletor limpo de meses */}
+      <MonthRangeSelector
+        value={filters.anomes}
+        onChange={(next) => onChange({ anomes: next })}
+      />
+
+      {/* Linha 1: Governança B2B (Diretoria, Responsável, CC) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div>
           <label htmlFor="b2b-filter-team" className={labelClass}>
             Ronald / Carlos / Daniel (sob Rui)
@@ -205,25 +213,6 @@ export const B2bFilterBar: React.FC<B2bFilterBarProps> = ({
             {options?.costCenters.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="b2b-filter-anomes" className={labelClass}>
-            Competência (Mês 2026)
-          </label>
-          <select
-            id="b2b-filter-anomes"
-            value={filters.anomes}
-            onChange={(e) => onChange({ anomes: e.target.value })}
-            className={selectClass}
-          >
-            <option value="ALL">Ano Completo / Todos os Meses</option>
-            {options?.months.map((m) => (
-              <option key={m} value={m}>
-                {formatAnomesLabel(m)} ({m})
               </option>
             ))}
           </select>

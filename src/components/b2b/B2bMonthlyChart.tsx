@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calendar } from 'lucide-react';
 import { B2bMonthlyPoint } from '../../types/b2b';
 import { formatAnomesLabel, formatBrl, formatBrlCompact, formatInt } from './b2bFormatters';
+import { parseAnomesValues } from '../../utils/anomesRange';
 
 interface B2bMonthlyChartProps {
   monthly: B2bMonthlyPoint[];
@@ -25,9 +26,10 @@ export const B2bMonthlyChart: React.FC<B2bMonthlyChartProps> = ({
     )
   );
 
+  const selectedList = parseAnomesValues(selectedAnomes);
   const activePoint =
     hoveredMonth ||
-    (selectedAnomes !== 'ALL' ? monthly.find((m) => m.anomes === selectedAnomes) || null : null);
+    (selectedList.length === 1 ? monthly.find((m) => m.anomes === selectedList[0]) || null : null);
 
   return (
     <section className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5">
@@ -102,7 +104,7 @@ export const B2bMonthlyChart: React.FC<B2bMonthlyChartProps> = ({
           {monthly.map((m) => {
             const bgtH = Math.abs(m.bgt) > 0 ? Math.max(4, Math.round((Math.abs(m.bgt) / maxMagnitude) * 108)) : 0;
             const actH = Math.abs(m.act) > 0 ? Math.max(4, Math.round((Math.abs(m.act) / maxMagnitude) * 108)) : 0;
-            const isSelected = selectedAnomes === m.anomes;
+            const isSelected = selectedList.includes(m.anomes);
 
             return (
               <button
@@ -110,7 +112,9 @@ export const B2bMonthlyChart: React.FC<B2bMonthlyChartProps> = ({
                 type="button"
                 onMouseEnter={() => setHoveredMonth(m)}
                 onMouseLeave={() => setHoveredMonth(null)}
-                onClick={() => onSelectMonth(isSelected ? 'ALL' : m.anomes)}
+                onClick={() =>
+                  onSelectMonth(isSelected && selectedList.length === 1 ? 'ALL' : m.anomes)
+                }
                 className={`group flex flex-col items-center px-1 py-2 rounded-xl border transition-all cursor-pointer min-w-0 ${
                   isSelected
                     ? 'border-[#315F52] bg-[#EBF2EE] ring-1 ring-[#315F52]'

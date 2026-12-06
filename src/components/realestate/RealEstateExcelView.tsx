@@ -458,7 +458,7 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
         </div>
       </section>
 
-      {error && <DatabaseUpdatingNotice compact onRetry={onRetry} />}
+      {error && <DatabaseUpdatingNotice compact errorMessage={error} onRetry={onRetry} />}
 
       {isLoading && !data ? (
         <div className="bg-white rounded-2xl border border-[#D5DCD2] p-8 space-y-4 animate-pulse">

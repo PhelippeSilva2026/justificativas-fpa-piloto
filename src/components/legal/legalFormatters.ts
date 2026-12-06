@@ -54,44 +54,97 @@ export function formatAnomesLabel(anomes: string): string {
   return `${MONTH_SHORT[monthIdx]}/${year}`;
 }
 
-export function calcConsumptionPct(actTotal: number, bgt: number): number | null {
-  if (!Number.isFinite(bgt) || Math.abs(bgt) < 0.01) return null;
-  // Em Legal, OPEX (BGT e Realizado) é exibido com sinal positivo (-1 * DRE):
-  if (bgt > 0) {
-    return (actTotal / bgt) * 100;
+export function parseAnomesValues(anomes: string): string[] {
+  if (!anomes || anomes === 'ALL') return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(anomes).split(',')) {
+    const clean = part.trim();
+    if (!clean || clean === 'ALL' || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
   }
-  // Quando o orçamento prevê reversão líquida negativa (crédito orçado):
+  return out;
+}
+
+export function formatAnomesSelectionLabel(anomes: string): string {
+  const list = parseAnomesValues(anomes);
+  if (list.length === 0) return 'Ano Completo (Jan–Dez)';
+  if (list.length === 1) return formatAnomesLabel(list[0]);
+
+  const monthNums = Array.from(
+    new Set(
+      list
+        .map((m) => Number(m.split('/')[1]))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 12)
+        .map((n) => Math.trunc(n))
+    )
+  ).sort((a, b) => a - b);
+
+  if (monthNums.length === 0) return list.map(formatAnomesLabel).join(', ');
+  if (monthNums.length === 12) return 'Ano Completo (Jan–Dez)';
+
+  const minM = monthNums[0];
+  const maxM = monthNums[monthNums.length - 1];
+  const expectedSpan = maxM - minM + 1;
+  const yearSuffix = (list[0].split('/')[0] || '2026').slice(-2);
+
+  if (monthNums.length === expectedSpan) {
+    return `${MONTH_SHORT[minM - 1]}–${MONTH_SHORT[maxM - 1]}/${yearSuffix} (${monthNums.length} meses)`;
+  }
+
+  const missing: string[] = [];
+  const numSet = new Set(monthNums);
+  for (let m = minM; m <= maxM; m += 1) {
+    if (!numSet.has(m)) missing.push(MONTH_SHORT[m - 1]);
+  }
+  if (missing.length <= 2 && expectedSpan >= 4) {
+    return `${MONTH_SHORT[minM - 1]}–${MONTH_SHORT[maxM - 1]}/${yearSuffix} (sem ${missing.join(', ')})`;
+  }
+
+  if (monthNums.length <= 4) {
+    return `${monthNums.map((m) => MONTH_SHORT[m - 1]).join(', ')}/${yearSuffix}`;
+  }
+  return `${monthNums.length} meses selecionados`;
+}
+
+export function calcConsumptionPct(actTotal: number, referenceVal: number): number | null {
+  if (!Number.isFinite(referenceVal) || Math.abs(referenceVal) < 0.01) return null;
+  // Em Legal, OPEX (FCST e Realizado) é exibido com sinal positivo (-1 * DRE):
+  if (referenceVal > 0) {
+    return (actTotal / referenceVal) * 100;
+  }
   return null;
 }
 
 export function getDisponivelTone(
   disponivel: number,
-  bgt: number
+  referenceVal: number
 ): { label: string; textClass: string; barFill: string } {
-  if (Math.abs(bgt) < 0.01 && Math.abs(disponivel) < 0.01) {
+  if (Math.abs(referenceVal) < 0.01 && Math.abs(disponivel) < 0.01) {
     return {
-      label: 'Sem BGT',
+      label: 'Sem FCST',
       textClass: 'text-[#68756E]',
       barFill: '#94A39D',
     };
   }
   if (disponivel >= 0) {
-    const pct = calcConsumptionPct(bgt - disponivel, bgt);
+    const pct = calcConsumptionPct(referenceVal - disponivel, referenceVal);
     if (pct !== null && pct >= 85) {
       return {
-        label: 'Atenção BGT',
+        label: 'Atenção FCST',
         textClass: 'text-amber-700',
         barFill: '#D97706',
       };
     }
     return {
-      label: 'Dentro do BGT',
+      label: 'Dentro do FCST',
       textClass: 'text-emerald-700',
       barFill: '#4F927F',
     };
   }
   return {
-    label: 'Acima do BGT',
+    label: 'Acima do FCST',
     textClass: 'text-rose-700',
     barFill: '#E11D48',
   };

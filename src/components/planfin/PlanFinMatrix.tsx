@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { PlanFinFilterState, PlanFinPacoteRow, PlanFinScenarioMetrics } from '../../types/planFin';
+import { formatAnomesSelectionLabel, parseAnomesMonthNums } from '../../utils/anomesRange';
 
 interface PlanFinMatrixProps {
   packages: PlanFinPacoteRow[];
@@ -139,6 +140,19 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
   const monthIdx = Math.max(0, Math.min(11, refMonth - 1));
   const monthFullUpper = (MONTH_FULL_NAMES_PT[monthIdx] || 'Outubro').toUpperCase();
   const monthShort = MONTH_SHORT_PT[monthIdx] || 'Out';
+  const selectedNums = parseAnomesMonthNums(filters.anomes);
+  const periodHeaderUpper =
+    filters.anomes === 'ALL'
+      ? 'ANO COMPLETO'
+      : selectedNums.length > 1
+        ? `PERÍODO (${selectedNums.length}M)`
+        : monthFullUpper;
+  const periodRefLabel =
+    filters.anomes === 'ALL'
+      ? 'Ano Completo/26'
+      : selectedNums.length > 1
+        ? formatAnomesSelectionLabel(filters.anomes)
+        : `${monthShort}/26`;
   const unitSuffix = unit === 'mm' ? 'R$MM' : 'R$';
 
   const compareShortHeader = scenarioMode === 'actual' ? 'REAL' : 'FCST';
@@ -240,7 +254,7 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-[#52605A] whitespace-nowrap">
-            Ref: {monthShort}/26 · YTD Jan–{monthShort}
+            Ref: {periodRefLabel} · YTD Jan–{monthShort}
           </span>
 
           <div className="inline-flex items-center p-0.5 bg-[#F3F6F3] border border-[#D5DCD2] rounded-lg">
@@ -281,11 +295,11 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
             <tr className="bg-[#1E3A32] text-white text-[11px] font-bold tracking-tight uppercase whitespace-nowrap">
               <th className="py-2.5 px-3 min-w-[270px]">PACOTES (N3 ▸ N4)</th>
               <th className="py-2 px-3 text-right">
-                <div>ORÇ {monthFullUpper}</div>
+                <div>ORÇ {periodHeaderUpper}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right">
-                <div>{compareShortHeader} {monthFullUpper}</div>
+                <div>{compareShortHeader} {periodHeaderUpper}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right bg-[#27493F]">
@@ -294,7 +308,7 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
               </th>
               <th className="py-2 px-3 text-right bg-[#27493F]">
                 <div>{compareShortHeader} X ORÇ %</div>
-                <div className="text-[9px] font-medium text-white/70">{monthFullUpper}</div>
+                <div className="text-[9px] font-medium text-white/70">{periodHeaderUpper}</div>
               </th>
               <th className="py-2 px-3 text-right border-l border-white/15">
                 <div>ORÇ ACUM</div>

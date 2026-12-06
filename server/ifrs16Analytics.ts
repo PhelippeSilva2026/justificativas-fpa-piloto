@@ -1,4 +1,5 @@
 import { BigQuery } from '@google-cloud/bigquery';
+import { parseAnomesList } from './anomesUtils';
 import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
 
@@ -344,6 +345,9 @@ export async function getIfrs16DashboardData(
 
   const searchTerm = (filters.search || '').trim().toLowerCase();
 
+  const anomesList = parseAnomesList(filters.anomes);
+  const anomesSet = new Set(anomesList);
+
   const filteredCells = allCells.filter((cell) => {
     if (filters.contaRazao && filters.contaRazao !== 'ALL' && cell.contaRazao !== filters.contaRazao) {
       return false;
@@ -362,7 +366,7 @@ export async function getIfrs16DashboardData(
     ) {
       return false;
     }
-    if (filters.anomes && filters.anomes !== 'ALL' && cell.anomes !== filters.anomes) {
+    if (anomesSet.size > 0 && !anomesSet.has(cell.anomes)) {
       return false;
     }
     if (searchTerm) {
@@ -647,9 +651,13 @@ export async function exportIfrs16ExcelBuffer(
     );
     params.contaContrapartida = filters.contaContrapartida.trim();
   }
-  if (filters.anomes && filters.anomes !== 'ALL') {
+  const ledgerAnomesList = parseAnomesList(filters.anomes);
+  if (ledgerAnomesList.length === 1) {
     conditions.push(`TRIM(CAST(${safeSqlCol(cols.anomes)} AS STRING)) = @anomes`);
-    params.anomes = filters.anomes.trim();
+    params.anomes = ledgerAnomesList[0];
+  } else if (ledgerAnomesList.length > 1) {
+    conditions.push(`TRIM(CAST(${safeSqlCol(cols.anomes)} AS STRING)) IN UNNEST(@anomesList)`);
+    params.anomesList = ledgerAnomesList;
   }
   if (filters.search && filters.search.trim()) {
     const searchFields = [

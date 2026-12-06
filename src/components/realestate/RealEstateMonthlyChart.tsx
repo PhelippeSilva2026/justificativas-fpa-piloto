@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calendar } from 'lucide-react';
 import { RealEstateMonthlyPoint } from '../../types/realEstate';
 import { formatAnomesLabel, formatBrl, formatBrlCompact, formatInt } from './realEstateFormatters';
+import { parseAnomesValues } from '../../utils/anomesRange';
 
 interface RealEstateMonthlyChartProps {
   monthly: RealEstateMonthlyPoint[];
@@ -23,9 +24,10 @@ export const RealEstateMonthlyChart: React.FC<RealEstateMonthlyChartProps> = ({
     ...monthly.map((m) => Math.max(Math.abs(m.grossCost), Math.abs(m.grossCredit), Math.abs(m.netTotal)))
   );
 
+  const selectedList = parseAnomesValues(selectedAnomes);
   const activePoint =
     hoveredMonth ||
-    (selectedAnomes !== 'ALL' ? monthly.find((m) => m.anomes === selectedAnomes) || null : null);
+    (selectedList.length === 1 ? monthly.find((m) => m.anomes === selectedList[0]) || null : null);
 
   return (
     <section className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5">
@@ -84,7 +86,7 @@ export const RealEstateMonthlyChart: React.FC<RealEstateMonthlyChartProps> = ({
           {monthly.map((m) => {
             const costH = m.grossCost !== 0 ? Math.max(4, Math.round((Math.abs(m.grossCost) / maxMagnitude) * 108)) : 0;
             const creditH = m.grossCredit > 0 ? Math.max(4, Math.round((m.grossCredit / maxMagnitude) * 108)) : 0;
-            const isSelected = selectedAnomes === m.anomes;
+            const isSelected = selectedList.includes(m.anomes);
 
             return (
               <button
@@ -92,7 +94,9 @@ export const RealEstateMonthlyChart: React.FC<RealEstateMonthlyChartProps> = ({
                 type="button"
                 onMouseEnter={() => setHoveredMonth(m)}
                 onMouseLeave={() => setHoveredMonth(null)}
-                onClick={() => onSelectMonth(isSelected ? 'ALL' : m.anomes)}
+                onClick={() =>
+                  onSelectMonth(isSelected && selectedList.length === 1 ? 'ALL' : m.anomes)
+                }
                 className={`group flex flex-col items-center p-2 rounded-xl border transition-all cursor-pointer ${
                   isSelected
                     ? 'border-[#315F52] bg-[#EBF2EE] ring-1 ring-[#315F52]'

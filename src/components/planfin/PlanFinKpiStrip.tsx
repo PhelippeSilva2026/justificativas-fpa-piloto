@@ -1,9 +1,11 @@
 import React from 'react';
 import { PlanFinSummary } from '../../types/planFin';
+import { formatAnomesSelectionLabel, parseAnomesMonthNums } from '../../utils/anomesRange';
 
 interface PlanFinKpiStripProps {
   summary: PlanFinSummary;
   refMonth: number;
+  anomesFilter?: string;
   scenarioMode: 'actual' | 'fct102' | 'fct84';
 }
 
@@ -47,10 +49,18 @@ function calcVarPct(actual: number, budget: number): number | null {
 export const PlanFinKpiStrip: React.FC<PlanFinKpiStripProps> = ({
   summary,
   refMonth,
+  anomesFilter,
   scenarioMode,
 }) => {
   const monthIdx = Math.max(0, Math.min(11, refMonth - 1));
   const monthName = MONTH_FULL_NAMES_PT[monthIdx] || 'Outubro';
+  const selectedNums = parseAnomesMonthNums(anomesFilter);
+  const periodTitle =
+    anomesFilter === 'ALL'
+      ? 'Ano Completo'
+      : selectedNums.length > 1
+        ? formatAnomesSelectionLabel(anomesFilter)
+        : monthName;
 
   const compareLabel =
     scenarioMode === 'fct102'
@@ -89,7 +99,7 @@ export const PlanFinKpiStrip: React.FC<PlanFinKpiStripProps> = ({
       <div className="bg-white border border-[#D5DCD2] rounded-xl px-4 py-2.5 flex flex-col justify-between gap-1.5">
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#52605A]">
-            OPEX {monthName} · {compareLabel}
+            OPEX {periodTitle} · {compareLabel}
           </span>
           <span className="text-base font-semibold text-[#1E3A32] tabular-nums tracking-tight">
             {formatMm(monthVal)}

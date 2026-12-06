@@ -1,6 +1,7 @@
 import { BigQuery } from '@google-cloud/bigquery';
 import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
+import { parseAnomesList } from './anomesUtils';
 
 const DRE_FINAL_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL`';
 const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
@@ -148,9 +149,13 @@ function buildRealEstateWhereClause(
     );
   }
 
-  if (filters.anomes && filters.anomes !== 'ALL') {
+  const anomesList = parseAnomesList(filters.anomes);
+  if (anomesList.length === 1) {
     conditions.push('TRIM(anomes) = @anomes');
-    params.anomes = filters.anomes.trim();
+    params.anomes = anomesList[0];
+  } else if (anomesList.length > 1) {
+    conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+    params.anomesList = anomesList;
   }
 
   if (filters.contrato && filters.contrato !== 'ALL') {
@@ -268,9 +273,13 @@ function buildRealEstateExecWhereClause(filters: RealEstateFilterParams): {
   ];
   const params: Record<string, unknown> = {};
 
-  if (filters.anomes && filters.anomes !== 'ALL') {
+  const execAnomesList = parseAnomesList(filters.anomes);
+  if (execAnomesList.length === 1) {
     conditions.push('TRIM(anomes) = @anomes');
-    params.anomes = filters.anomes.trim();
+    params.anomes = execAnomesList[0];
+  } else if (execAnomesList.length > 1) {
+    conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+    params.anomesList = execAnomesList;
   }
 
   if (filters.centroCusto && filters.centroCusto !== 'ALL') {

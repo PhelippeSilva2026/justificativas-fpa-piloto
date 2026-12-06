@@ -46,6 +46,7 @@ import {
   getLegalDashboardData,
   getLegalFilterOptions,
   getLegalLedgerPage,
+  parseAnomesList,
   type LegalFilterParams,
 } from './server/legalAnalytics';
 import {
@@ -116,25 +117,66 @@ app.use(express.json({ limit: '50mb' }));
 // Carregar credenciais padrão da Service Account salvas no servidor
 let defaultCredentials: Record<string, unknown> | null = null;
 const keyFilePath = path.join(process.cwd(), 'server', 'service-account.json');
-try {
-  if (fs.existsSync(keyFilePath)) {
-    defaultCredentials = JSON.parse(fs.readFileSync(keyFilePath, 'utf-8'));
-    console.log('[Server] Service Account padrão carregada com sucesso de /server/service-account.json:', (defaultCredentials as { client_email?: string })?.client_email);
+
+function loadDefaultCredentials(): Record<string, unknown> | null {
+  if (defaultCredentials) return defaultCredentials;
+  try {
+    if (fs.existsSync(keyFilePath)) {
+      defaultCredentials = JSON.parse(fs.readFileSync(keyFilePath, 'utf-8'));
+      console.log(
+        '[Server] Service Account padrão carregada com sucesso de /server/service-account.json:',
+        (defaultCredentials as { client_email?: string })?.client_email
+      );
+      return defaultCredentials;
+    }
+  } catch (e) {
+    console.warn('Erro ao ler /server/service-account.json:', e);
   }
-} catch (e) {
-  console.warn('Erro ao ler /server/service-account.json:', e);
+
+  if (process.env.GCP_SERVICE_ACCOUNT_KEY) {
+    try {
+      defaultCredentials = JSON.parse(process.env.GCP_SERVICE_ACCOUNT_KEY);
+      console.log(
+        '[Server] Service Account padrão carregada da variável segura GCP_SERVICE_ACCOUNT_KEY:',
+        (defaultCredentials as { client_email?: string })?.client_email
+      );
+      return defaultCredentials;
+    } catch (e) {
+      console.warn('Erro ao interpretar GCP_SERVICE_ACCOUNT_KEY:', e);
+    }
+  }
+  return null;
 }
 
-// Em produção a chave é fornecida pelo cofre de variáveis do Render, sem ser
-// gravada no repositório ou na imagem Docker.
-if (!defaultCredentials && process.env.GCP_SERVICE_ACCOUNT_KEY) {
+function persistDefaultCredentials(rawCreds: unknown) {
+  if (!rawCreds) return;
+  let parsed: Record<string, unknown> | null = null;
+  if (typeof rawCreds === 'string' && rawCreds.trim()) {
+    try {
+      parsed = JSON.parse(rawCreds);
+    } catch {
+      return;
+    }
+  } else if (typeof rawCreds === 'object' && !Array.isArray(rawCreds)) {
+    parsed = rawCreds as Record<string, unknown>;
+  }
+  if (!parsed || !parsed.private_key || !parsed.client_email) return;
+
+  defaultCredentials = parsed;
   try {
-    defaultCredentials = JSON.parse(process.env.GCP_SERVICE_ACCOUNT_KEY);
-    console.log('[Server] Service Account padrão carregada da variável segura GCP_SERVICE_ACCOUNT_KEY:', (defaultCredentials as { client_email?: string })?.client_email);
-  } catch (e) {
-    console.warn('Erro ao interpretar GCP_SERVICE_ACCOUNT_KEY:', e);
+    const dir = path.dirname(keyFilePath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(keyFilePath, JSON.stringify(parsed, null, 2), 'utf-8');
+    console.log(
+      '[Server] Service Account salva em /server/service-account.json:',
+      String(parsed.client_email)
+    );
+  } catch (err) {
+    console.warn('[Server] Não foi possível salvar /server/service-account.json:', err);
   }
 }
+
+loadDefaultCredentials();
 
 // Helper para instanciar cliente BigQuery com credenciais dinâmicas ou de ambiente
 function getBigQueryClient(options: { projectId?: string; credentials?: unknown; credentialsJson?: unknown }) {
@@ -148,8 +190,9 @@ function getBigQueryClient(options: { projectId?: string; credentials?: unknown;
   }
 
   // Se não foi enviado no corpo da requisição, usa a Service Account padrão do servidor
-  if (!credentialsObj && defaultCredentials) {
-    credentialsObj = defaultCredentials;
+  const activeDefaultCreds = loadDefaultCredentials();
+  if (!credentialsObj && activeDefaultCreds) {
+    credentialsObj = activeDefaultCreds;
   }
 
   const clientConfig: Record<string, unknown> = {};
@@ -246,6 +289,7 @@ app.post('/api/gcp/bigquery/test', async (req: Request, res: Response) => {
       const table = dataset.table(tableId.trim());
       const [metadata] = await table.getMetadata();
       const schemaFields = metadata.schema?.fields || [];
+      if (creds) persistDefaultCredentials(creds);
 
       return res.json({
         success: true,
@@ -261,6 +305,7 @@ app.post('/api/gcp/bigquery/test', async (req: Request, res: Response) => {
 
     // Caso contrário lista datasets para validar credenciais
     const [datasets] = await bigquery.getDatasets({ maxResults: 10 });
+    if (creds) persistDefaultCredentials(creds);
     return res.json({
       success: true,
       message: 'Conexão com Google Cloud Platform BigQuery estabelecida com sucesso!',
@@ -404,6 +449,8 @@ app.post('/api/gcp/bigquery/query', async (req: Request, res: Response) => {
       console.log('[BigQuery] Amostra da primeira linha:', JSON.stringify(cleanRows[0]));
     }
 
+    if (creds) persistDefaultCredentials(creds);
+
     return res.json({
       success: true,
       queryExecuted: query,
@@ -424,12 +471,64 @@ app.post('/api/gcp/bigquery/query', async (req: Request, res: Response) => {
 });
 
 // -------------------------------------------------------------
+// Rota 2.0: Salvar e Validar Service Account Padrão no Servidor
+// -------------------------------------------------------------
+app.post('/api/gcp/credentials', async (req: Request, res: Response) => {
+  const { credentials, credentialsJson } = req.body || {};
+  const rawCreds = credentials || credentialsJson;
+
+  let parsed: Record<string, unknown> | null = null;
+  if (typeof rawCreds === 'string' && rawCreds.trim()) {
+    try {
+      parsed = JSON.parse(rawCreds);
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: 'O conteúdo enviado não é um JSON válido.',
+      });
+    }
+  } else if (rawCreds && typeof rawCreds === 'object' && !Array.isArray(rawCreds)) {
+    parsed = rawCreds as Record<string, unknown>;
+  }
+
+  if (!parsed || !parsed.private_key || !parsed.client_email) {
+    return res.status(400).json({
+      success: false,
+      message:
+        'JSON inválido para Service Account GCP (campos "client_email" e "private_key" são obrigatórios).',
+    });
+  }
+
+  try {
+    const projectId = String(parsed.project_id || 'vtal-fpea-prd');
+    const bigquery = getBigQueryClient({ projectId, credentials: parsed });
+    await bigquery.getDatasets({ maxResults: 1 });
+    persistDefaultCredentials(parsed);
+    autoLoadMemoryCache = null;
+
+    return res.json({
+      success: true,
+      serviceAccountEmail: String(parsed.client_email),
+      projectId,
+    });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, String(parsed.project_id || 'vtal-fpea-prd'));
+    return res.status(400).json({
+      success: false,
+      message: formatted.message,
+      detail: formatted.detail,
+    });
+  }
+});
+
+// -------------------------------------------------------------
 // Rota 2.1: Obter Configuração Padrão Salva no Servidor
 // -------------------------------------------------------------
 app.get('/api/gcp/default-config', (req: Request, res: Response) => {
+  const activeCreds = loadDefaultCredentials();
   return res.json({
-    hasDefaultCredentials: !!defaultCredentials,
-    serviceAccountEmail: (defaultCredentials as { client_email?: string })?.client_email || null,
+    hasDefaultCredentials: !!activeCreds,
+    serviceAccountEmail: (activeCreds as { client_email?: string })?.client_email || null,
     projectId: 'vtal-fpea-prd',
     datasetId: '419556',
     tableId: 'DRE_FINAL_EXECUTIVA',
@@ -676,8 +775,9 @@ function getStorageClient(options: { projectId?: string; credentials?: unknown; 
     }
   }
 
-  if (!credentialsObj && defaultCredentials) {
-    credentialsObj = defaultCredentials;
+  const activeDefaultCreds = loadDefaultCredentials();
+  if (!credentialsObj && activeDefaultCreds) {
+    credentialsObj = activeDefaultCreds;
   }
 
   const clientConfig: Record<string, unknown> = {};
@@ -2586,8 +2686,9 @@ async function enrichLegalDashboardWithJustifications(
   data: LegalDashboardLike,
   filters: LegalFilterParams
 ): Promise<LegalDashboardLike & { justificationsPeriod?: string }> {
-  const explicitPeriod =
-    filters.anomes && filters.anomes !== 'ALL' ? normalizeReportPeriod(filters.anomes) : null;
+  const anomesList = parseAnomesList(filters.anomes);
+  const lastSelectedAnomes = anomesList.length > 0 ? anomesList[anomesList.length - 1] : null;
+  const explicitPeriod = lastSelectedAnomes ? normalizeReportPeriod(lastSelectedAnomes) : null;
   const requestedPeriod = explicitPeriod || `2026/${data.refMonth}`;
 
   try {

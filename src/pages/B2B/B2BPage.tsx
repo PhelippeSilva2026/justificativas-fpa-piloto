@@ -11,6 +11,7 @@ import { B2bGovernanceMatrix } from '../../components/b2b/B2bGovernanceMatrix';
 import { B2bMonthlyChart } from '../../components/b2b/B2bMonthlyChart';
 import { B2bBreakdownSection } from '../../components/b2b/B2bBreakdownSection';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
+import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface B2BPageProps {
   onBackToHub: () => void;
@@ -69,6 +70,15 @@ export const B2BPage: React.FC<B2BPageProps> = ({ onBackToHub }) => {
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
+    void syncStoredCredentialsIfNeeded().then((synced) => {
+      if (synced) setReloadNonce((n) => n + 1);
+    });
+    const onCredsUpdated = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    return () => window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+  }, []);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(filters.search);
     }, 300);
@@ -77,7 +87,7 @@ export const B2BPage: React.FC<B2BPageProps> = ({ onBackToHub }) => {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/b2b/filters', { signal: controller.signal })
+    fetchWithAutoCredSync('/api/b2b/filters', { signal: controller.signal })
       .then((res) => res.json())
       .then((json) => {
         if (json?.success && json.data) {
@@ -102,7 +112,7 @@ export const B2BPage: React.FC<B2BPageProps> = ({ onBackToHub }) => {
     setIsDashboardLoading(true);
     setDashboardError(null);
 
-    fetch(`/api/b2b/dashboard?${dashboardQueryString}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/b2b/dashboard?${dashboardQueryString}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -286,6 +296,7 @@ export const B2BPage: React.FC<B2BPageProps> = ({ onBackToHub }) => {
         {exportError && (
           <DatabaseUpdatingNotice
             compact
+            errorMessage={exportError}
             onRetry={() => {
               setExportError(null);
               setReloadNonce((n) => n + 1);
@@ -302,7 +313,10 @@ export const B2BPage: React.FC<B2BPageProps> = ({ onBackToHub }) => {
         />
 
         {dashboardError ? (
-          <DatabaseUpdatingNotice onRetry={() => setReloadNonce((n) => n + 1)} />
+          <DatabaseUpdatingNotice
+            errorMessage={dashboardError}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+          />
         ) : (
           <>
             {/* KPIs principais (Budget / Realizado / Variação) + Forecasts (4+8, 8+4, 10+2) */}

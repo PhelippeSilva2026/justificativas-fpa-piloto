@@ -6,6 +6,7 @@ import { Ifrs16KpiStrip } from '../../components/ifrs16/Ifrs16KpiStrip';
 import { Ifrs16MonthlyChart } from '../../components/ifrs16/Ifrs16MonthlyChart';
 import { Ifrs16PivotTable } from '../../components/ifrs16/Ifrs16PivotTable';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
+import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface IFRS16PageProps {
   onBackToHub: () => void;
@@ -49,6 +50,15 @@ export const IFRS16Page: React.FC<IFRS16PageProps> = ({ onBackToHub }) => {
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
+    void syncStoredCredentialsIfNeeded().then((synced) => {
+      if (synced) setReloadNonce((n) => n + 1);
+    });
+    const onCredsUpdated = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    return () => window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+  }, []);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(filters.search);
     }, 250);
@@ -65,7 +75,7 @@ export const IFRS16Page: React.FC<IFRS16PageProps> = ({ onBackToHub }) => {
     setIsLoading(true);
     setErrorMsg(null);
 
-    fetch(`/api/ifrs16/dashboard?${queryString}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/ifrs16/dashboard?${queryString}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -193,6 +203,7 @@ export const IFRS16Page: React.FC<IFRS16PageProps> = ({ onBackToHub }) => {
         {exportError && (
           <DatabaseUpdatingNotice
             compact
+            errorMessage={exportError}
             onRetry={() => {
               setExportError(null);
               setReloadNonce((n) => n + 1);
@@ -208,7 +219,10 @@ export const IFRS16Page: React.FC<IFRS16PageProps> = ({ onBackToHub }) => {
         />
 
         {errorMsg ? (
-          <DatabaseUpdatingNotice onRetry={() => setReloadNonce((n) => n + 1)} />
+          <DatabaseUpdatingNotice
+            errorMessage={errorMsg}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+          />
         ) : (
           <>
             <Ifrs16KpiStrip

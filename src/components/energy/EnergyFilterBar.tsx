@@ -1,7 +1,9 @@
 import React from 'react';
 import { Filter, RotateCcw, Search, X } from 'lucide-react';
 import { EnergyFilterOptions, EnergyFilterState } from '../../types/energy';
-import { formatAnomesLabel, formatBrlCompact } from './energyFormatters';
+import { formatBrlCompact } from './energyFormatters';
+import { MonthRangeSelector } from '../MonthRangeSelector';
+import { formatMonthFilterSummary, formatAnomesSelectionLabel } from '../../utils/anomesRange';
 
 interface EnergyFilterBarProps {
   filters: EnergyFilterState;
@@ -26,7 +28,10 @@ export const EnergyFilterBar: React.FC<EnergyFilterBarProps> = ({
     });
   }
   if (filters.anomes !== 'ALL') {
-    activeChips.push({ key: 'anomes', label: `Mês: ${formatAnomesLabel(filters.anomes)}` });
+    activeChips.push({
+      key: 'anomes',
+      label: `Meses: ${formatAnomesSelectionLabel(filters.anomes)}`,
+    });
   }
   if (filters.uf !== 'ALL') {
     activeChips.push({ key: 'uf', label: `UF: ${filters.uf}` });
@@ -65,26 +70,48 @@ export const EnergyFilterBar: React.FC<EnergyFilterBarProps> = ({
   return (
     <section className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-        <div className="flex items-center gap-2 text-xs font-bold text-[#1E3A32]">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#1E3A32]">
           <Filter className="w-4 h-4 text-[#315F52]" />
           <span>Filtros de Análise</span>
+          <span className="text-[11px] font-bold text-[#1D4B3B] bg-[#E4F2EA] border border-[#B8D8C6] rounded-md px-2 py-0.5 leading-tight">
+            {formatMonthFilterSummary(filters.anomes)}
+          </span>
         </div>
 
-        {activeChips.length > 0 && (
-          <button
-            type="button"
-            onClick={onResetFilters}
-            disabled={isLoading}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52605A] hover:text-[#1E3A32] px-2.5 py-1 rounded-lg border border-[#D5DCD2] hover:bg-[#F3F6F3] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Limpar filtros ({activeChips.length})</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2.5">
+          {filters.anomes !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => onChangeFilter('anomes', 'ALL')}
+              className="text-[11px] font-semibold text-[#315F52] hover:text-[#1E3A32] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Todos (Jan–Dez)
+            </button>
+          )}
+          {activeChips.length > 0 && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              disabled={isLoading}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52605A] hover:text-[#1E3A32] px-2.5 py-1 rounded-lg border border-[#D5DCD2] hover:bg-[#F3F6F3] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Limpar filtros ({activeChips.length})</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Linha principal de filtros: Contrato em destaque no início */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-4 gap-3">
+      <div className="mb-3.5">
+        <MonthRangeSelector
+          value={filters.anomes}
+          onChange={(next) => onChangeFilter('anomes', next)}
+          hideSummaryHeader
+        />
+      </div>
+
+      {/* Linha 1: filtros principais */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
         <div>
           <label htmlFor="energy-filter-contrato" className="block text-[11px] font-bold text-[#52605A] mb-1">
             Contrato (CONTRATO_RE)
@@ -99,25 +126,6 @@ export const EnergyFilterBar: React.FC<EnergyFilterBarProps> = ({
             {(options?.contracts || []).map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label} ({formatBrlCompact(c.netTotal ?? 0)})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="energy-filter-mes" className="block text-[11px] font-bold text-[#52605A] mb-1">
-            Mês / Competência (2026)
-          </label>
-          <select
-            id="energy-filter-mes"
-            value={filters.anomes}
-            onChange={(e) => onChangeFilter('anomes', e.target.value)}
-            className="w-full h-9 rounded-xl border border-[#CCD8C7] bg-[#FAFBF9] hover:bg-white px-3 text-xs font-semibold text-[#1E3A32] outline-none focus:border-[#315F52] focus:bg-white transition-colors"
-          >
-            <option value="ALL">Todos os Meses (YTD 2026)</option>
-            {(options?.months || []).map((m) => (
-              <option key={m} value={m}>
-                {formatAnomesLabel(m)} ({m})
               </option>
             ))}
           </select>
@@ -180,7 +188,10 @@ export const EnergyFilterBar: React.FC<EnergyFilterBarProps> = ({
             ))}
           </select>
         </div>
+      </div>
 
+      {/* Linha 2: Fornecedor, Empresa / Tipo e Busca rápida */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div>
           <label htmlFor="energy-filter-fornecedor" className="block text-[11px] font-bold text-[#52605A] mb-1">
             Fornecedor / Concessionária

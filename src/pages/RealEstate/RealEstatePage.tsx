@@ -24,6 +24,7 @@ import { RealEstateBreakdownGrid } from '../../components/realestate/RealEstateB
 import { RealEstateContractsStationsSection } from '../../components/realestate/RealEstateContractsStationsSection';
 import { RealEstateExcelView } from '../../components/realestate/RealEstateExcelView';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
+import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface RealEstatePageProps {
   onBackToHub: () => void;
@@ -95,6 +96,15 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
+    void syncStoredCredentialsIfNeeded().then((synced) => {
+      if (synced) setReloadNonce((n) => n + 1);
+    });
+    const onCredsUpdated = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+    return () => window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
+  }, []);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(filters.search);
     }, 300);
@@ -104,7 +114,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
   // Opções de filtros conforme cenário (TIPO) selecionado
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/real-estate/filters?tipo=${encodeURIComponent(filters.tipo)}`, {
+    fetchWithAutoCredSync(`/api/real-estate/filters?tipo=${encodeURIComponent(filters.tipo)}`, {
       signal: controller.signal,
     })
       .then((res) => res.json())
@@ -134,7 +144,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
     setIsDashboardLoading(true);
     setDashboardError(null);
 
-    fetch(`/api/real-estate/dashboard?${filterQueryString}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/real-estate/dashboard?${filterQueryString}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -177,7 +187,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
     const params = buildFilterSearchParams(filters, debouncedSearch);
     params.set('uf', selectedDrillUf);
 
-    fetch(`/api/real-estate/uf-drill?${params.toString()}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/real-estate/uf-drill?${params.toString()}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -208,7 +218,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
       includeOverheadCc: String(includeOverheadCc),
     });
 
-    fetch(`/api/real-estate/excel-model?${params.toString()}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/real-estate/excel-model?${params.toString()}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -465,6 +475,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
 
       {(dashboardError || exportError) && (
         <DatabaseUpdatingNotice
+          errorMessage={dashboardError || exportError}
           onRetry={() => {
             setExportError(null);
             setReloadNonce((n) => n + 1);

@@ -1,6 +1,8 @@
 import React from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { RhFilterOptions, RhFilterState, RhNaturezaFilter } from '../../types/rh';
+import { MonthRangeSelector } from '../MonthRangeSelector';
+import { formatAnomesSelectionLabel } from '../../utils/anomesRange';
 
 interface RhFilterBarProps {
   filters: RhFilterState;
@@ -47,11 +49,10 @@ export const RhFilterBar: React.FC<RhFilterBarProps> = ({
     });
   }
   if (filters.mes !== 'ALL') {
-    const match = options.months.find((m) => m.value === filters.mes);
     activeTags.push({
       key: 'mes',
-      label: 'Mês',
-      value: match?.label || filters.mes,
+      label: 'Meses',
+      value: formatAnomesSelectionLabel(filters.mes),
     });
   }
 
@@ -60,8 +61,15 @@ export const RhFilterBar: React.FC<RhFilterBarProps> = ({
   const labelClass = 'block text-[11px] font-bold text-[#52605A] mb-1 truncate';
 
   return (
-    <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+    <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5 space-y-3.5">
+      <MonthRangeSelector
+        value={filters.mes}
+        onChange={(next) => onChange({ mes: next })}
+        year={2027}
+        zeroPad
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
         {/* Filtro 1: CAPEX / OPEX */}
         <div>
           <span className={labelClass}>Classificação (OPEX / CAPEX)</span>
@@ -119,26 +127,6 @@ export const RhFilterBar: React.FC<RhFilterBarProps> = ({
           >
             <option value="ALL">Todos os Centros de Custo</option>
             {options.costCenters.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Filtro 4: Mês */}
-        <div>
-          <label htmlFor="rh-filter-mes" className={labelClass}>
-            Mês
-          </label>
-          <select
-            id="rh-filter-mes"
-            value={filters.mes}
-            onChange={(e) => onChange({ mes: e.target.value })}
-            className={selectClass}
-          >
-            <option value="ALL">Todos os Meses (Budget 2027)</option>
-            {options.months.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>

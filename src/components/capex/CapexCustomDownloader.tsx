@@ -17,6 +17,7 @@ import {
 import { CapexMonthBar } from './CapexMonthBar';
 import { formatBrlMm, formatInt } from './capexFormatters';
 import { DATABASE_UPDATING_SHORT_MESSAGE } from '../DatabaseUpdatingNotice';
+import { isCredentialErrorMessage } from '../../utils/gcpCredentialsSync';
 
 interface CapexCustomDownloaderProps {
   options: CapexBuilderOptions | null;
@@ -610,8 +611,16 @@ export const CapexCustomDownloader: React.FC<CapexCustomDownloaderProps> = ({
             )}
           </div>
           {(previewError || exportError) && (
-            <p className="text-[11px] font-semibold text-[#315F52]">
-              {DATABASE_UPDATING_SHORT_MESSAGE}
+            <p
+              className={`text-[11px] font-semibold ${
+                isCredentialErrorMessage(previewError || exportError)
+                  ? 'text-amber-800'
+                  : 'text-[#315F52]'
+              }`}
+            >
+              {isCredentialErrorMessage(previewError || exportError)
+                ? previewError || exportError
+                : DATABASE_UPDATING_SHORT_MESSAGE}
             </p>
           )}
         </div>

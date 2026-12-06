@@ -7,6 +7,7 @@ import {
   B2bTeamRow,
 } from '../../types/b2b';
 import { formatBrl } from './b2bFormatters';
+import { formatAnomesSelectionLabel, parseAnomesMonthNums } from '../../utils/anomesRange';
 
 type MatrixTab = 'times' | 'responsaveis' | 'classificacao' | 'area_dre';
 
@@ -83,18 +84,24 @@ export const B2bGovernanceMatrix: React.FC<B2bGovernanceMatrixProps> = ({
     Daniel: true,
   });
 
-  const activeMonthNum = useMemo(() => {
-    if (filters.anomes && filters.anomes !== 'ALL') {
-      const parsed = Number(filters.anomes.split('/')[1]);
-      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 12) {
-        return Math.trunc(parsed);
-      }
-    }
-    return refMonth;
-  }, [filters.anomes, refMonth]);
+  const selectedMonthNums = useMemo(
+    () => parseAnomesMonthNums(filters.anomes),
+    [filters.anomes]
+  );
+
+  const activeMonthNum =
+    selectedMonthNums.length > 0
+      ? selectedMonthNums[selectedMonthNums.length - 1]
+      : refMonth;
 
   const monthIdx = Math.max(0, Math.min(11, activeMonthNum - 1));
   const refMonthLabel = MONTH_NAMES_PT[monthIdx] || 'Nov';
+  const periodColHeader =
+    selectedMonthNums.length > 1 ? `${selectedMonthNums.length}M` : refMonthLabel.toUpperCase();
+  const periodRefText =
+    selectedMonthNums.length > 1
+      ? formatAnomesSelectionLabel(filters.anomes)
+      : `${refMonthLabel}/26`;
 
   // Consolidação por Responsável / Gerente (agrega Thiago Bruno em Planejamento Comercial + MKT ex-Aline)
   const byManager = useMemo(() => {
@@ -234,7 +241,7 @@ export const B2bGovernanceMatrix: React.FC<B2bGovernanceMatrixProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-[#52605A] whitespace-nowrap">
-            Ref: {refMonthLabel}/26 · YTD Jan–{refMonthLabel}
+            Ref: {periodRefText} · YTD Jan–{refMonthLabel}
           </span>
 
           <div className="inline-flex items-center p-0.5 bg-[#F3F6F3] border border-[#D5DCD2] rounded-lg">
@@ -328,11 +335,11 @@ export const B2bGovernanceMatrix: React.FC<B2bGovernanceMatrixProps> = ({
               <tr className="bg-[#1E3A32] text-white text-[11px] font-bold tracking-tight uppercase whitespace-nowrap">
                 <th className="py-2.5 px-3 min-w-[280px]">DIRETORIA (SOB RUI) ▸ CENTRO DE CUSTO / GESTOR</th>
                 <th className="py-2 px-2.5 text-right">
-                  <div>ORÇ {refMonthLabel.toUpperCase()}</div>
+                  <div>ORÇ {periodColHeader}</div>
                   <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
                 </th>
                 <th className="py-2 px-2.5 text-right">
-                  <div>REAL {refMonthLabel.toUpperCase()}</div>
+                  <div>REAL {periodColHeader}</div>
                   <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
                 </th>
                 <th className="py-2 px-2.5 text-right border-l border-white/15">

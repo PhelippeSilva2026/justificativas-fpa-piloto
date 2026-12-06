@@ -33,6 +33,7 @@ import {
   getGcpModelSampleData,
   DEFAULT_VTAL_SERVICE_ACCOUNT_JSON,
 } from '../utils/gcpConnector';
+import { uploadServiceAccountJson } from '../utils/gcpCredentialsSync';
 import { DREWorkbook } from '../types';
 
 interface GcpConnectionModalProps {
@@ -181,6 +182,9 @@ export const GcpConnectionModal: React.FC<GcpConnectionModalProps> = ({
 
     try {
       const res = await testBigQueryConnection(bqConfig);
+      if (bqConfig.credentialsJson?.trim()) {
+        await uploadServiceAccountJson(bqConfig.credentialsJson).catch(() => {});
+      }
       setTestResult(res);
     } catch (err: unknown) {
       if (err instanceof GcpConnectionError) {
@@ -226,6 +230,9 @@ export const GcpConnectionModal: React.FC<GcpConnectionModalProps> = ({
         );
       }
 
+      if (bqConfig.credentialsJson?.trim()) {
+        await uploadServiceAccountJson(bqConfig.credentialsJson).catch(() => {});
+      }
       onWorkbookLoaded(workbook, `GCP BigQuery: ${bqConfig.datasetId}.${bqConfig.tableId}`);
       onClose();
     } catch (err: unknown) {

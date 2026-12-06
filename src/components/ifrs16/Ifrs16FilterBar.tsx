@@ -1,7 +1,9 @@
 import React from 'react';
 import { RotateCcw, Search, X } from 'lucide-react';
 import { Ifrs16FilterOptions, Ifrs16FilterState } from '../../types/ifrs16';
-import { formatAnomesLabel, formatBrlCompact } from '../b2b/b2bFormatters';
+import { formatBrlCompact } from '../b2b/b2bFormatters';
+import { MonthRangeSelector } from '../MonthRangeSelector';
+import { formatAnomesSelectionLabel } from '../../utils/anomesRange';
 
 interface Ifrs16FilterBarProps {
   filters: Ifrs16FilterState;
@@ -42,8 +44,8 @@ export const Ifrs16FilterBar: React.FC<Ifrs16FilterBarProps> = ({
   if (filters.anomes !== 'ALL') {
     activeTags.push({
       key: 'anomes',
-      label: 'Competência',
-      value: `${formatAnomesLabel(filters.anomes)} (${filters.anomes})`,
+      label: 'Meses',
+      value: formatAnomesSelectionLabel(filters.anomes),
     });
   }
   if (filters.search.trim()) {
@@ -59,8 +61,13 @@ export const Ifrs16FilterBar: React.FC<Ifrs16FilterBarProps> = ({
   const labelClass = 'block text-[11px] font-bold text-[#52605A] mb-1 truncate';
 
   return (
-    <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5 space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5 space-y-3.5">
+      <MonthRangeSelector
+        value={filters.anomes}
+        onChange={(next) => onChange({ anomes: next })}
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label htmlFor="ifrs16-filter-conta" className={labelClass}>
             Conta do Razão
@@ -113,25 +120,6 @@ export const Ifrs16FilterBar: React.FC<Ifrs16FilterBarProps> = ({
             {options?.contasContrapartida.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="ifrs16-filter-anomes" className={labelClass}>
-            Competência (Ano/Mês)
-          </label>
-          <select
-            id="ifrs16-filter-anomes"
-            value={filters.anomes}
-            onChange={(e) => onChange({ anomes: e.target.value })}
-            className={selectClass}
-          >
-            <option value="ALL">Todas as Competências</option>
-            {options?.months.map((m) => (
-              <option key={m} value={m}>
-                {formatAnomesLabel(m)} ({m})
               </option>
             ))}
           </select>

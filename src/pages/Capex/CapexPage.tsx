@@ -13,6 +13,7 @@ import { CapexExecutiveSection } from '../../components/capex/CapexExecutiveSect
 import { CapexCustomDownloader } from '../../components/capex/CapexCustomDownloader';
 import { CapexExportModal } from '../../components/capex/CapexExportModal';
 import { DATABASE_UPDATING_SHORT_MESSAGE, DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
+import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, isCredentialErrorMessage, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface CapexPageProps {
   onBackToHub: () => void;
@@ -81,7 +82,13 @@ export const CapexPage: React.FC<CapexPageProps> = ({ onBackToHub }) => {
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
+    void syncStoredCredentialsIfNeeded().then((synced) => {
+      if (synced) setReloadNonce((n) => n + 1);
+    });
+    const onCredsUpdated = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
     return () => {
+      window.removeEventListener(GCP_CREDENTIALS_UPDATED_EVENT, onCredsUpdated);
       exportCancelledRef.current = true;
       exportAbortRef.current?.abort();
     };
@@ -94,7 +101,7 @@ export const CapexPage: React.FC<CapexPageProps> = ({ onBackToHub }) => {
 
     setIsExecLoading(true);
     setExecError(null);
-    fetch(`/api/capex/executive${refreshSuffix}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/capex/executive${refreshSuffix}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -113,7 +120,7 @@ export const CapexPage: React.FC<CapexPageProps> = ({ onBackToHub }) => {
       });
 
     setIsOptionsLoading(true);
-    fetch(`/api/capex/builder-options${refreshSuffix}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/capex/builder-options${refreshSuffix}`, { signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -160,7 +167,7 @@ export const CapexPage: React.FC<CapexPageProps> = ({ onBackToHub }) => {
     setIsPreviewLoading(true);
     setPreviewError(null);
 
-    fetch('/api/capex/preview', {
+    fetchWithAutoCredSync('/api/capex/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
@@ -410,12 +417,17 @@ export const CapexPage: React.FC<CapexPageProps> = ({ onBackToHub }) => {
       if ((err as { name?: string })?.name === 'AbortError' || exportCancelledRef.current) {
         return;
       }
-      setExportError(DATABASE_UPDATING_SHORT_MESSAGE);
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isCredErr = isCredentialErrorMessage(rawMsg);
+      const displayMsg = isCredErr ? rawMsg : DATABASE_UPDATING_SHORT_MESSAGE;
+      setExportError(displayMsg);
       setExportModal((prev) => ({
         ...prev,
         stage: 'error',
-        errorMessage: DATABASE_UPDATING_SHORT_MESSAGE,
-        phaseLabel: 'Base em atualização no momento.',
+        errorMessage: displayMsg,
+        phaseLabel: isCredErr
+          ? 'Conexão sem credencial de Service Account.'
+          : 'Base em atualização no momento.',
       }));
     }
   }, [builder, downloadPartWithProgress, exportModal.open, exportModal.stage]);
@@ -488,7 +500,10 @@ export const CapexPage: React.FC<CapexPageProps> = ({ onBackToHub }) => {
       </header>
 
       {execError && (
-        <DatabaseUpdatingNotice onRetry={() => setReloadNonce((n) => n + 1)} />
+        <DatabaseUpdatingNotice
+          errorMessage={execError}
+          onRetry={() => setReloadNonce((n) => n + 1)}
+        />
       )}
 
       {/* Bloco 1: Visão Executiva */}

@@ -4,6 +4,7 @@ import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import * as XLSX from 'xlsx';
 import { buildFastXlsxBuffer } from './excelExport';
+import { parseAnomesList } from './anomesUtils';
 
 export interface RhFilterParams {
   natureza?: 'ALL' | 'OPEX' | 'CAPEX';
@@ -916,7 +917,8 @@ export function getRhDashboardData(filters: RhFilterParams) {
   const natFilter = filters.natureza && filters.natureza !== 'ALL' ? filters.natureza : null;
   const empFilter = filters.empresa && filters.empresa !== 'ALL' ? filters.empresa : null;
   const ccFilter = filters.centroCusto && filters.centroCusto !== 'ALL' ? filters.centroCusto : null;
-  const mesFilter = filters.mes && filters.mes !== 'ALL' ? filters.mes : null;
+  const mesFilterList = parseAnomesList(filters.mes);
+  const mesFilterSet = new Set(mesFilterList);
 
   /**
    * Segregação contábil da aba RAZAO:
@@ -935,14 +937,14 @@ export function getRhDashboardData(filters: RhFilterParams) {
     if (natFilter && resolveEffectiveNatureza(r) !== natFilter) return false;
     if (empFilter && r.empresa !== empFilter) return false;
     if (ccFilter && r.centroCusto !== ccFilter) return false;
-    if (mesFilter && r.mesKey !== mesFilter) return false;
+    if (mesFilterSet.size > 0 && !mesFilterSet.has(r.mesKey)) return false;
     return true;
   });
 
   const empFilterEntity = empFilter ? parseCsEntity(empFilter) : null;
   const filteredCs = dataset.costSharing.filter((c) => {
     if (ccFilter && c.centroCusto !== 'Sem CC' && c.centroCusto !== ccFilter) return false;
-    if (mesFilter && c.mesKey !== '__EMPTY__' && c.mesKey !== mesFilter) return false;
+    if (mesFilterSet.size > 0 && c.mesKey !== '__EMPTY__' && !mesFilterSet.has(c.mesKey)) return false;
     return true;
   });
 

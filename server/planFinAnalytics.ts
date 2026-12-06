@@ -1,6 +1,7 @@
 import { BigQuery } from '@google-cloud/bigquery';
 import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
+import { parseMonthNums } from './anomesUtils';
 
 const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
 const BASE_SCOPE_WHERE = `
@@ -264,22 +265,24 @@ export async function getPlanFinDashboardData(
     Math.max(1, intVal(closedMonthRows[0]?.month_num || 10))
   );
 
-  let refMonth = maxClosedMonth;
-  if (filters.anomes && filters.anomes !== 'ALL') {
-    const parsedMonth = Number(filters.anomes.split('/')[1]);
-    if (Number.isFinite(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12) {
-      refMonth = Math.trunc(parsedMonth);
-    }
-  }
+  const selectedMonthNums = parseMonthNums(filters.anomes);
+  const isAllMonths = selectedMonthNums.length === 0;
+  const refMonth = isAllMonths
+    ? maxClosedMonth
+    : selectedMonthNums[selectedMonthNums.length - 1];
 
   const { whereSql, params } = buildPlanFinWhere(filters);
+  const periodExpr = isAllMonths
+    ? '1 = 1'
+    : `${MONTH_EXPR} IN UNNEST(@selectedMonthNums)`;
+  const queryParams = isAllMonths ? params : { ...params, selectedMonthNums };
 
   // OPEX é apresentado com sinal positivo (-1 * valor DRE) para leitura executiva de custos
   const metricSelectCols = `
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_month,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_month,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_month,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_month,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_ytd,
@@ -302,7 +305,7 @@ export async function getPlanFinDashboardData(
        WHERE ${whereSql}
        GROUP BY 1, 2, 3
        ORDER BY ABS(bgt_ytd) + ABS(act_ytd) + ABS(fct102_ytd) DESC`,
-      params
+      queryParams
     ),
     runBqQuery(
       bigquery,
@@ -434,6 +437,7 @@ export async function getPlanFinDashboardData(
   const data = {
     refMonth,
     maxClosedMonth,
+    selectedMonthsCount: selectedMonthNums.length,
     summary: {
       ...totalSummary,
       distinctPacotes: packages.length,
@@ -501,12 +505,17 @@ export async function exportPlanFinExcelBuffer(
     }>;
   };
 
+  const mesRefLabel =
+    filters.anomes && filters.anomes !== 'ALL'
+      ? filters.anomes
+      : `Ano Completo 2026 (YTD 2026/${dashboard.refMonth})`;
+
   const rowsForSheet: Array<Record<string, unknown>> = [];
   for (const pkg of dashboard.packages) {
     for (const sub of pkg.subPackages) {
       for (const cls of sub.classifications) {
         rowsForSheet.push({
-          MES_REFERENCIA: `2026/${dashboard.refMonth}`,
+          MES_REFERENCIA: mesRefLabel,
           PACOTE_NIVEL_3: pkg.pacote,
           SUB_PACOTE_NIVEL_4: sub.subPacote,
           CLASSIFICACAO_FPA: cls.classificacao,

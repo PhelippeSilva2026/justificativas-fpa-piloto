@@ -1,6 +1,7 @@
 import { BigQuery } from '@google-cloud/bigquery';
 import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
+import { parseAnomesList, parseMonthNums } from './anomesUtils';
 
 const DRE_FINAL_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL`';
 const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
@@ -289,9 +290,15 @@ function buildB2bWhereClause(
     conditions.push("UPPER(TRIM(COALESCE(AREA, ''))) = 'HR'");
   }
 
-  if (!options.skipAnomes && filters.anomes && filters.anomes !== 'ALL') {
-    conditions.push('TRIM(anomes) = @anomes');
-    params.anomes = filters.anomes.trim();
+  if (!options.skipAnomes) {
+    const anomesList = parseAnomesList(filters.anomes);
+    if (anomesList.length === 1) {
+      conditions.push('TRIM(anomes) = @anomes');
+      params.anomes = anomesList[0];
+    } else if (anomesList.length > 1) {
+      conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+      params.anomesList = anomesList;
+    }
   }
 
   if (filters.classificacao && filters.classificacao !== 'ALL') {
@@ -393,9 +400,15 @@ function buildB2bExecWhereClause(
     conditions.push("UPPER(TRIM(COALESCE(AREA, ''))) = 'HR'");
   }
 
-  if (!options.skipAnomes && filters.anomes && filters.anomes !== 'ALL') {
-    conditions.push('TRIM(anomes) = @anomes');
-    params.anomes = filters.anomes.trim();
+  if (!options.skipAnomes) {
+    const anomesList = parseAnomesList(filters.anomes);
+    if (anomesList.length === 1) {
+      conditions.push('TRIM(anomes) = @anomes');
+      params.anomes = anomesList[0];
+    } else if (anomesList.length > 1) {
+      conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+      params.anomesList = anomesList;
+    }
   }
 
   if (filters.classificacao && filters.classificacao !== 'ALL') {
@@ -668,6 +681,7 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
     return {
       maxActMonth: 11,
       refMonth: 11,
+      selectedMonthsCount: 0,
       hasFct102: false,
       summary: {
         totalRows: 0,
@@ -714,13 +728,19 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
   );
   const maxActMonth = Math.min(12, Math.max(1, intVal(maxActRow?.max_act_month || 11)));
 
-  let refMonth = maxActMonth;
-  if (filters.anomes && filters.anomes !== 'ALL') {
-    const parsedMonth = Number(filters.anomes.split('/')[1]);
-    if (Number.isFinite(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12) {
-      refMonth = Math.trunc(parsedMonth);
-    }
-  }
+  const selectedMonthNums = parseMonthNums(filters.anomes);
+  const refMonth =
+    selectedMonthNums.length > 0
+      ? selectedMonthNums[selectedMonthNums.length - 1]
+      : maxActMonth;
+
+  const periodExpr =
+    selectedMonthNums.length > 0
+      ? `${MONTH_EXPR} IN UNNEST(@selectedMonthNums)`
+      : `${MONTH_EXPR} = ${refMonth}`;
+  const periodExtraParams = selectedMonthNums.length > 0 ? { selectedMonthNums } : {};
+  const paramsWithPeriod = { ...params, ...periodExtraParams };
+  const paramsNoMonthWithPeriod = { ...paramsNoMonth, ...periodExtraParams };
 
   // OPEX B2B com sinal positivo (-1 * valor DRE) para leitura gerencial direta de custos
   const scenarioCols = `
@@ -732,8 +752,8 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
 
   const scenarioColsWithYtd = `
     ${scenarioCols},
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_month,
-    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${MONTH_EXPR} = ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_month,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_ytd
@@ -768,7 +788,7 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
          COUNT(DISTINCT NULLIF(COALESCE(NULLIF(TRIM(conta_do_razao), ''), NULLIF(TRIM(CONTA), '')), '')) AS distinct_accounts
        FROM ${DRE_FINAL_TABLE}
        WHERE ${whereSql}`,
-      params
+      paramsWithPeriod
     ),
     runBqQuery(
       bigquery,
@@ -780,7 +800,7 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
        FROM ${DRE_FINAL_TABLE}
        WHERE ${whereNoMonthSql}
        GROUP BY 1`,
-      paramsNoMonth
+      paramsNoMonthWithPeriod
     ),
     runBqQuery(
       bigquery,
@@ -807,7 +827,7 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
        WHERE ${whereSql}
        GROUP BY 1
        ORDER BY ABS(bgt_ytd) + ABS(act_total) DESC`,
-      params
+      paramsWithPeriod
     ),
     runBqQuery(
       bigquery,
@@ -819,7 +839,7 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
        WHERE ${whereSql}
        GROUP BY 1
        ORDER BY ABS(bgt_fy) + ABS(act_total) DESC`,
-      params
+      paramsWithPeriod
     ),
     runBqQuery(
       bigquery,
@@ -1094,6 +1114,7 @@ export async function getB2bDashboardData(bigquery: BigQuery, filters: B2bFilter
   const data = {
     maxActMonth,
     refMonth,
+    selectedMonthsCount: selectedMonthNums.length,
     hasFct102: execFilter.canMatch,
     summary: {
       totalRows: intVal(s.total_rows),

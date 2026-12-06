@@ -41,13 +41,20 @@ export interface LegalScenarioMetrics {
   actMonth: number;
   disponivelMonth: number;
   fct84Month: number;
+  fct102Month: number;
+  disponivelFcstMonth: number;
   bgtFy: number;
   bgtYtd: number;
   actTotal: number;
+  actYtd: number;
   disponivelFy: number;
   disponivelYtd: number;
   fct84Total: number;
   fct84Ytd: number;
+  fct102Total: number;
+  fct102Ytd: number;
+  disponivelFcstFy: number;
+  disponivelFcstYtd: number;
   fct48Total: number;
 }
 
@@ -172,6 +179,8 @@ export interface LegalTextAtribRow {
 export interface LegalDashboardData {
   maxActMonth: number;
   refMonth: number;
+  hasFct102?: boolean;
+  selectedMonthsCount?: number;
   justificationsPeriod?: string;
   summary: LegalSummary;
   byDiretoria: LegalDiretoriaRow[];

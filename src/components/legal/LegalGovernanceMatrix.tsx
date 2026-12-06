@@ -9,7 +9,11 @@ import {
   LegalJustificationImpact,
   LegalMatrixChildRow,
 } from '../../types/legal';
-import { formatBrl } from './legalFormatters';
+import {
+  formatAnomesSelectionLabel,
+  formatBrl,
+  parseAnomesValues,
+} from './legalFormatters';
 
 type GovernanceTab = 'diretoria' | 'gerencia' | 'descricao' | 'classificacao';
 
@@ -59,14 +63,14 @@ interface MatrixRowItem {
   sublabel?: string;
   filterKey: keyof LegalFilterState;
   filterValue: string;
-  bgtMonth: number;
+  fct102Month: number;
   actMonth: number;
   disponivelMonth: number;
-  bgtYtd: number;
+  fct102Ytd: number;
   actTotal: number;
   disponivelYtd: number;
-  fct84Total: number;
-  fct48Total: number;
+  fct102Total: number;
+  bgtFy: number;
   children: LegalMatrixChildRow[];
   justifications?: LegalClassificationJustifications | null;
 }
@@ -107,14 +111,14 @@ function formatMatrixMoney(value: number, unit: 'mm' | 'brl'): string {
   return formatBrl(safe, 0);
 }
 
-function calcVarPct(real: number, orc: number): number | null {
-  if (!Number.isFinite(orc) || Math.abs(orc) < 1) return null;
-  return ((real - orc) / Math.abs(orc)) * 100;
+function calcVarPct(real: number, baseline: number): number | null {
+  if (!Number.isFinite(baseline) || Math.abs(baseline) < 1) return null;
+  return ((real - baseline) / Math.abs(baseline)) * 100;
 }
 
-function StatusDot({ disponivel, orc, real }: { disponivel: number; orc: number; real: number }) {
+function StatusDot({ disponivel, baseline, real }: { disponivel: number; baseline: number; real: number }) {
   let fill = '#94A39D';
-  if (Math.abs(orc) >= 1 || Math.abs(real) >= 1) {
+  if (Math.abs(baseline) >= 1 || Math.abs(real) >= 1) {
     fill = disponivel >= 0 ? '#16A34A' : '#DC2626';
   }
   return (
@@ -137,19 +141,34 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
   const [unit, setUnit] = useState<'mm' | 'brl'>('mm');
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
 
+  const selectedAnomes = useMemo(
+    () => parseAnomesValues(filters.anomes),
+    [filters.anomes]
+  );
+
   const activeMonthNum = useMemo(() => {
-    if (filters.anomes && filters.anomes !== 'ALL') {
-      const parsed = Number(filters.anomes.split('/')[1]);
-      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 12) {
-        return Math.trunc(parsed);
-      }
+    if (selectedAnomes.length > 0) {
+      const nums = selectedAnomes
+        .map((m) => Number(m.split('/')[1]))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 12)
+        .map((n) => Math.trunc(n))
+        .sort((a, b) => a - b);
+      if (nums.length > 0) return nums[nums.length - 1];
     }
     return refMonth;
-  }, [filters.anomes, refMonth]);
+  }, [selectedAnomes, refMonth]);
 
   const monthIdx = Math.max(0, Math.min(11, activeMonthNum - 1));
   const refMonthLabel = MONTH_NAMES_PT[monthIdx] || 'Nov';
   const refMonthFullUpper = (MONTH_FULL_NAMES_PT[monthIdx] || 'Novembro').toUpperCase();
+
+  const isMultiMonth = selectedAnomes.length > 1;
+  const periodHeaderUpper = isMultiMonth
+    ? `PERÍODO (${selectedAnomes.length}M)`
+    : refMonthFullUpper;
+  const periodHeaderSub = isMultiMonth
+    ? formatAnomesSelectionLabel(filters.anomes)
+    : `Ref: ${refMonthLabel}/26 · YTD Jan–${refMonthLabel}`;
 
   const rows: MatrixRowItem[] = useMemo(() => {
     if (activeTab === 'diretoria') {
@@ -158,14 +177,14 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
         label: d.diretoria,
         filterKey: 'diretoria',
         filterValue: d.diretoria === 'Sem Diretoria' ? '__EMPTY__' : d.diretoria,
-        bgtMonth: d.bgtMonth,
+        fct102Month: d.fct102Month,
         actMonth: d.actMonth,
-        disponivelMonth: d.disponivelMonth,
-        bgtYtd: d.bgtYtd,
+        disponivelMonth: d.disponivelFcstMonth,
+        fct102Ytd: d.fct102Ytd,
         actTotal: d.actTotal,
-        disponivelYtd: d.disponivelYtd,
-        fct84Total: d.fct84Total,
-        fct48Total: d.fct48Total,
+        disponivelYtd: d.disponivelFcstYtd,
+        fct102Total: d.fct102Total,
+        bgtFy: d.bgtFy,
         children: d.children || [],
       }));
     }
@@ -176,14 +195,14 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
         sublabel: g.diretoria,
         filterKey: 'gerencia',
         filterValue: g.gerencia === 'Sem Gerência' ? '__EMPTY__' : g.gerencia,
-        bgtMonth: g.bgtMonth,
+        fct102Month: g.fct102Month,
         actMonth: g.actMonth,
-        disponivelMonth: g.disponivelMonth,
-        bgtYtd: g.bgtYtd,
+        disponivelMonth: g.disponivelFcstMonth,
+        fct102Ytd: g.fct102Ytd,
         actTotal: g.actTotal,
-        disponivelYtd: g.disponivelYtd,
-        fct84Total: g.fct84Total,
-        fct48Total: g.fct48Total,
+        disponivelYtd: g.disponivelFcstYtd,
+        fct102Total: g.fct102Total,
+        bgtFy: g.bgtFy,
         children: g.children || [],
       }));
     }
@@ -194,14 +213,14 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
         sublabel: d.gerencia,
         filterKey: 'descricao',
         filterValue: d.descricao === 'Sem Descrição' ? '__EMPTY__' : d.descricao,
-        bgtMonth: d.bgtMonth,
+        fct102Month: d.fct102Month,
         actMonth: d.actMonth,
-        disponivelMonth: d.disponivelMonth,
-        bgtYtd: d.bgtYtd,
+        disponivelMonth: d.disponivelFcstMonth,
+        fct102Ytd: d.fct102Ytd,
         actTotal: d.actTotal,
-        disponivelYtd: d.disponivelYtd,
-        fct84Total: d.fct84Total,
-        fct48Total: d.fct48Total,
+        disponivelYtd: d.disponivelFcstYtd,
+        fct102Total: d.fct102Total,
+        bgtFy: d.bgtFy,
         children: d.children || [],
       }));
     }
@@ -210,14 +229,14 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
       label: c.classificacao,
       filterKey: 'classificacao',
       filterValue: c.classificacao === 'Sem Classificação' ? '__EMPTY__' : c.classificacao,
-      bgtMonth: c.bgtMonth,
+      fct102Month: c.fct102Month,
       actMonth: c.actMonth,
-      disponivelMonth: c.disponivelMonth,
-      bgtYtd: c.bgtYtd,
+      disponivelMonth: c.disponivelFcstMonth,
+      fct102Ytd: c.fct102Ytd,
       actTotal: c.actTotal,
-      disponivelYtd: c.disponivelYtd,
-      fct84Total: c.fct84Total,
-      fct48Total: c.fct48Total,
+      disponivelYtd: c.disponivelFcstYtd,
+      fct102Total: c.fct102Total,
+      bgtFy: c.bgtFy,
       children: [],
       justifications: c.justifications ?? null,
     }));
@@ -226,24 +245,24 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
   const totals = useMemo(() => {
     return rows.reduce(
       (acc, r) => ({
-        bgtMonth: acc.bgtMonth + r.bgtMonth,
+        fct102Month: acc.fct102Month + r.fct102Month,
         actMonth: acc.actMonth + r.actMonth,
         disponivelMonth: acc.disponivelMonth + r.disponivelMonth,
-        bgtYtd: acc.bgtYtd + r.bgtYtd,
+        fct102Ytd: acc.fct102Ytd + r.fct102Ytd,
         actTotal: acc.actTotal + r.actTotal,
         disponivelYtd: acc.disponivelYtd + r.disponivelYtd,
-        fct84Total: acc.fct84Total + r.fct84Total,
-        fct48Total: acc.fct48Total + r.fct48Total,
+        fct102Total: acc.fct102Total + r.fct102Total,
+        bgtFy: acc.bgtFy + r.bgtFy,
       }),
       {
-        bgtMonth: 0,
+        fct102Month: 0,
         actMonth: 0,
         disponivelMonth: 0,
-        bgtYtd: 0,
+        fct102Ytd: 0,
         actTotal: 0,
         disponivelYtd: 0,
-        fct84Total: 0,
-        fct48Total: 0,
+        fct102Total: 0,
+        bgtFy: 0,
       }
     );
   }, [rows]);
@@ -286,8 +305,8 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
           : 'CLASSIFICAÇÃO FP&A';
 
   const unitSuffix = unit === 'mm' ? 'R$MM' : 'R$';
-  const totalVarMonth = calcVarPct(totals.actMonth, totals.bgtMonth);
-  const totalVarYtd = calcVarPct(totals.actTotal, totals.bgtYtd);
+  const totalVarMonth = calcVarPct(totals.actMonth, totals.fct102Month);
+  const totalVarYtd = calcVarPct(totals.actTotal, totals.fct102Ytd);
 
   return (
     <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5">
@@ -342,7 +361,7 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-[#52605A] whitespace-nowrap">
-            Ref: {refMonthLabel}/26 · YTD Jan–{refMonthLabel}
+            {periodHeaderSub}
           </span>
 
           <div className="inline-flex items-center p-0.5 bg-[#F3F6F3] border border-[#D5DCD2] rounded-lg">
@@ -376,34 +395,34 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
         </div>
       </div>
 
-      {/* Tabela Hierárquica Executiva */}
+      {/* Tabela Hierárquica Executiva — Comparação FCST 10+2 vs Realizado */}
       <div className="overflow-x-auto border border-[#D5DCD2] rounded-xl">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-[#1E3A32] text-white text-[11px] font-bold tracking-tight uppercase whitespace-nowrap">
               <th className="py-2.5 px-3 min-w-[240px]">{firstColHeader}</th>
               <th className="py-2 px-2.5 text-right">
-                <div>ORÇ {refMonthFullUpper}</div>
+                <div>FCST 10+2 {periodHeaderUpper}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-2.5 text-right">
-                <div>REAL {refMonthFullUpper}</div>
+                <div>REAL {periodHeaderUpper}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-2.5 text-right">
-                <div>DISP. {refMonthFullUpper}</div>
+                <div>DISP. {periodHeaderUpper}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-2.5 text-right">
-                <div>REAL X ORÇ %</div>
-                <div className="text-[9px] font-medium text-white/70">{refMonthFullUpper}</div>
+                <div>REAL X FCST %</div>
+                <div className="text-[9px] font-medium text-white/70">{periodHeaderUpper}</div>
               </th>
               <th className="py-2 px-2.5 text-right border-l border-white/15">
-                <div>ORÇ ACUM</div>
+                <div>FCST 10+2 YTD</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-2.5 text-right">
-                <div>REAL ACUM</div>
+                <div>REAL YTD</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-2.5 text-right">
@@ -411,15 +430,15 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-2.5 text-right">
-                <div>REAL X ORÇ %</div>
+                <div>REAL X FCST %</div>
                 <div className="text-[9px] font-medium text-white/70">YTD</div>
               </th>
               <th className="py-2 px-2.5 text-right border-l border-white/15">
-                <div>FCST 8+4</div>
+                <div>FCST 10+2 FY</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-2.5 text-right">
-                <div>FCST 4+8</div>
+                <div>BGT FY</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
             </tr>
@@ -436,8 +455,8 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
               rows.map((row) => {
                 const isExpanded = !!expandedKeys[row.key];
                 const isSelected = filters[row.filterKey] === row.filterValue;
-                const varMonthPct = calcVarPct(row.actMonth, row.bgtMonth);
-                const varYtdPct = calcVarPct(row.actTotal, row.bgtYtd);
+                const varMonthPct = calcVarPct(row.actMonth, row.fct102Month);
+                const varYtdPct = calcVarPct(row.actTotal, row.fct102Ytd);
 
                 return (
                   <React.Fragment key={row.key}>
@@ -481,7 +500,7 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                         </div>
                       </td>
                       <td className="py-2 px-2.5 text-right tabular-nums text-[#1E3A32]">
-                        {formatMatrixMoney(row.bgtMonth, unit)}
+                        {formatMatrixMoney(row.fct102Month, unit)}
                       </td>
                       <td className="py-2 px-2.5 text-right tabular-nums text-[#1E3A32]">
                         {formatMatrixMoney(row.actMonth, unit)}
@@ -500,14 +519,14 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                           </span>
                           <StatusDot
                             disponivel={row.disponivelMonth}
-                            orc={row.bgtMonth}
+                            baseline={row.fct102Month}
                             real={row.actMonth}
                           />
                         </div>
                       </td>
 
                       <td className="py-2 px-2.5 text-right tabular-nums text-[#1E3A32] border-l border-[#D5DCD2]">
-                        {formatMatrixMoney(row.bgtYtd, unit)}
+                        {formatMatrixMoney(row.fct102Ytd, unit)}
                       </td>
                       <td className="py-2 px-2.5 text-right tabular-nums text-[#1E3A32]">
                         {formatMatrixMoney(row.actTotal, unit)}
@@ -526,17 +545,17 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                           </span>
                           <StatusDot
                             disponivel={row.disponivelYtd}
-                            orc={row.bgtYtd}
+                            baseline={row.fct102Ytd}
                             real={row.actTotal}
                           />
                         </div>
                       </td>
 
                       <td className="py-2 px-2.5 text-right tabular-nums text-[#52605A] border-l border-[#D5DCD2]">
-                        {formatMatrixMoney(row.fct84Total, unit)}
+                        {formatMatrixMoney(row.fct102Total, unit)}
                       </td>
                       <td className="py-2 px-2.5 text-right tabular-nums text-[#68756E]">
-                        {formatMatrixMoney(row.fct48Total, unit)}
+                        {formatMatrixMoney(row.bgtFy, unit)}
                       </td>
                     </tr>
 
@@ -602,7 +621,7 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                                       Justificativas do Mês — {periodLabel}
                                     </h4>
                                     <span className="text-[11px] font-semibold text-[#52605A] tabular-nums">
-                                      Mês vs Orçado ({vsOrcado.length})
+                                      Mês vs Referência ({vsOrcado.length})
                                     </span>
                                   </div>
 
@@ -610,7 +629,7 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                                     <div className="space-y-2">{vsOrcado.map(renderImpactItem)}</div>
                                   ) : (
                                     <p className="text-xs text-[#68756E] py-2">
-                                      Nenhuma justificativa de Mês vs Orçado registrada para {periodLabel}.
+                                      Nenhuma justificativa de Mês registrada para {periodLabel}.
                                     </p>
                                   )}
 
@@ -631,7 +650,7 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                                       Visão YTD das Justificativas — Até {periodLabel}
                                     </h4>
                                     <span className="text-[11px] font-semibold text-[#52605A] tabular-nums">
-                                      YTD vs Orçado ({ytd.length})
+                                      YTD ({ytd.length})
                                     </span>
                                   </div>
 
@@ -658,8 +677,8 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                           child.filterKey &&
                           child.filterValue &&
                           filters[child.filterKey] === child.filterValue;
-                        const cVarMonth = calcVarPct(child.actMonth, child.bgtMonth);
-                        const cVarYtd = calcVarPct(child.actTotal, child.bgtYtd);
+                        const cVarMonth = calcVarPct(child.actMonth, child.fct102Month);
+                        const cVarYtd = calcVarPct(child.actTotal, child.fct102Ytd);
 
                         return (
                           <tr
@@ -694,17 +713,17 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                               </div>
                             </td>
                             <td className="py-1.5 px-2.5 text-right tabular-nums text-[#52605A]">
-                              {formatMatrixMoney(child.bgtMonth, unit)}
+                              {formatMatrixMoney(child.fct102Month, unit)}
                             </td>
                             <td className="py-1.5 px-2.5 text-right tabular-nums text-[#1E3A32] font-medium">
                               {formatMatrixMoney(child.actMonth, unit)}
                             </td>
                             <td
                               className={`py-1.5 px-2.5 text-right tabular-nums font-medium ${
-                                child.disponivelMonth >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                child.disponivelFcstMonth >= 0 ? 'text-emerald-700' : 'text-rose-700'
                               }`}
                             >
-                              {formatMatrixMoney(child.disponivelMonth, unit)}
+                              {formatMatrixMoney(child.disponivelFcstMonth, unit)}
                             </td>
                             <td className="py-1.5 px-2.5 text-right tabular-nums">
                               <div className="inline-flex items-center justify-end gap-1.5">
@@ -712,25 +731,25 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                                   {cVarMonth !== null ? `${cVarMonth.toFixed(0)}%` : '—'}
                                 </span>
                                 <StatusDot
-                                  disponivel={child.disponivelMonth}
-                                  orc={child.bgtMonth}
+                                  disponivel={child.disponivelFcstMonth}
+                                  baseline={child.fct102Month}
                                   real={child.actMonth}
                                 />
                               </div>
                             </td>
 
                             <td className="py-1.5 px-2.5 text-right tabular-nums text-[#52605A] border-l border-[#E6EBE4]">
-                              {formatMatrixMoney(child.bgtYtd, unit)}
+                              {formatMatrixMoney(child.fct102Ytd, unit)}
                             </td>
                             <td className="py-1.5 px-2.5 text-right tabular-nums text-[#1E3A32] font-medium">
                               {formatMatrixMoney(child.actTotal, unit)}
                             </td>
                             <td
                               className={`py-1.5 px-2.5 text-right tabular-nums font-medium ${
-                                child.disponivelYtd >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                child.disponivelFcstYtd >= 0 ? 'text-emerald-700' : 'text-rose-700'
                               }`}
                             >
-                              {formatMatrixMoney(child.disponivelYtd, unit)}
+                              {formatMatrixMoney(child.disponivelFcstYtd, unit)}
                             </td>
                             <td className="py-1.5 px-2.5 text-right tabular-nums">
                               <div className="inline-flex items-center justify-end gap-1.5">
@@ -738,18 +757,18 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                                   {cVarYtd !== null ? `${cVarYtd.toFixed(0)}%` : '—'}
                                 </span>
                                 <StatusDot
-                                  disponivel={child.disponivelYtd}
-                                  orc={child.bgtYtd}
+                                  disponivel={child.disponivelFcstYtd}
+                                  baseline={child.fct102Ytd}
                                   real={child.actTotal}
                                 />
                               </div>
                             </td>
 
                             <td className="py-1.5 px-2.5 text-right tabular-nums text-[#52605A] border-l border-[#E6EBE4]">
-                              {formatMatrixMoney(child.fct84Total, unit)}
+                              {formatMatrixMoney(child.fct102Total, unit)}
                             </td>
                             <td className="py-1.5 px-2.5 text-right tabular-nums text-[#68756E]">
-                              {formatMatrixMoney(child.fct48Total, unit)}
+                              {formatMatrixMoney(child.bgtFy, unit)}
                             </td>
                           </tr>
                         );
@@ -765,7 +784,7 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
             <tr className="bg-[#1E3A32] text-white font-extrabold tabular-nums text-xs">
               <td className="py-2.5 px-3">Total</td>
               <td className="py-2.5 px-2.5 text-right">
-                {formatMatrixMoney(totals.bgtMonth, unit)}
+                {formatMatrixMoney(totals.fct102Month, unit)}
               </td>
               <td className="py-2.5 px-2.5 text-right">
                 {formatMatrixMoney(totals.actMonth, unit)}
@@ -782,14 +801,14 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                   <span>{totalVarMonth !== null ? `${totalVarMonth.toFixed(0)}%` : '—'}</span>
                   <StatusDot
                     disponivel={totals.disponivelMonth}
-                    orc={totals.bgtMonth}
+                    baseline={totals.fct102Month}
                     real={totals.actMonth}
                   />
                 </div>
               </td>
 
               <td className="py-2.5 px-2.5 text-right border-l border-white/15">
-                {formatMatrixMoney(totals.bgtYtd, unit)}
+                {formatMatrixMoney(totals.fct102Ytd, unit)}
               </td>
               <td className="py-2.5 px-2.5 text-right">
                 {formatMatrixMoney(totals.actTotal, unit)}
@@ -806,17 +825,17 @@ export const LegalGovernanceMatrix: React.FC<LegalGovernanceMatrixProps> = ({
                   <span>{totalVarYtd !== null ? `${totalVarYtd.toFixed(0)}%` : '—'}</span>
                   <StatusDot
                     disponivel={totals.disponivelYtd}
-                    orc={totals.bgtYtd}
+                    baseline={totals.fct102Ytd}
                     real={totals.actTotal}
                   />
                 </div>
               </td>
 
               <td className="py-2.5 px-2.5 text-right border-l border-white/15">
-                {formatMatrixMoney(totals.fct84Total, unit)}
+                {formatMatrixMoney(totals.fct102Total, unit)}
               </td>
               <td className="py-2.5 px-2.5 text-right">
-                {formatMatrixMoney(totals.fct48Total, unit)}
+                {formatMatrixMoney(totals.bgtFy, unit)}
               </td>
             </tr>
           </tfoot>

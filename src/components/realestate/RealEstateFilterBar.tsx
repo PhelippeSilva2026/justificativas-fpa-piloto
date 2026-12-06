@@ -1,7 +1,9 @@
 import React from 'react';
 import { Filter, RotateCcw, Search, X } from 'lucide-react';
 import { RealEstateFilterOptions, RealEstateFilterState } from '../../types/realEstate';
-import { formatAnomesLabel, formatBrlCompact } from './realEstateFormatters';
+import { formatBrlCompact } from './realEstateFormatters';
+import { MonthRangeSelector } from '../MonthRangeSelector';
+import { formatMonthFilterSummary, formatAnomesSelectionLabel } from '../../utils/anomesRange';
 
 interface RealEstateFilterBarProps {
   filters: RealEstateFilterState;
@@ -29,7 +31,10 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
     });
   }
   if (filters.anomes !== 'ALL') {
-    activeChips.push({ key: 'anomes', label: `Mês: ${formatAnomesLabel(filters.anomes)}` });
+    activeChips.push({
+      key: 'anomes',
+      label: `Meses: ${formatAnomesSelectionLabel(filters.anomes)}`,
+    });
   }
   if (filters.uf !== 'ALL') {
     activeChips.push({ key: 'uf', label: `UF: ${filters.uf}` });
@@ -80,9 +85,21 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#1E3A32]">
           <Filter className="w-4 h-4 text-[#315F52]" />
           <span>Filtros de Análise</span>
+          <span className="text-[11px] font-bold text-[#1D4B3B] bg-[#E4F2EA] border border-[#B8D8C6] rounded-md px-2 py-0.5 leading-tight">
+            {formatMonthFilterSummary(filters.anomes)}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {filters.anomes !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => onChangeFilter('anomes', 'ALL')}
+              className="text-[11px] font-semibold text-[#315F52] hover:text-[#1E3A32] hover:underline cursor-pointer whitespace-nowrap mr-1"
+            >
+              Todos (Jan–Dez)
+            </button>
+          )}
           <div className="flex items-center gap-2">
             <label htmlFor="re-filter-tipo" className="text-[11px] font-bold text-[#52605A]">
               Cenário (TIPO):
@@ -118,8 +135,16 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
         </div>
       </div>
 
-      {/* Linha de filtros principais */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="mb-3.5">
+        <MonthRangeSelector
+          value={filters.anomes}
+          onChange={(next) => onChangeFilter('anomes', next)}
+          hideSummaryHeader
+        />
+      </div>
+
+      {/* Linha 1 de filtros principais */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
         <div>
           <label htmlFor="re-filter-contrato" className="block text-[11px] font-bold text-[#52605A] mb-1">
             Contrato (CONTRATO_RE)
@@ -134,25 +159,6 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
             {(options?.contracts || []).map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label} ({formatBrlCompact(c.netTotal ?? 0)})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="re-filter-mes" className="block text-[11px] font-bold text-[#52605A] mb-1">
-            Mês / Competência
-          </label>
-          <select
-            id="re-filter-mes"
-            value={filters.anomes}
-            onChange={(e) => onChangeFilter('anomes', e.target.value)}
-            className="w-full h-9 rounded-xl border border-[#CCD8C7] bg-[#FAFBF9] hover:bg-white px-3 text-xs font-semibold text-[#1E3A32] outline-none focus:border-[#315F52] focus:bg-white transition-colors"
-          >
-            <option value="ALL">Todos os Meses ({options?.months.length ?? 0})</option>
-            {(options?.months || []).map((m) => (
-              <option key={m} value={m}>
-                {formatAnomesLabel(m)} ({m})
               </option>
             ))}
           </select>
@@ -232,7 +238,10 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
             ))}
           </select>
         </div>
+      </div>
 
+      {/* Linha 2: Fornecedor, TIPO_RE e Busca rápida */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div>
           <label htmlFor="re-filter-fornecedor" className="block text-[11px] font-bold text-[#52605A] mb-1">
             Fornecedor / Locador

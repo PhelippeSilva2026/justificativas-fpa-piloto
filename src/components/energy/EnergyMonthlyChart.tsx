@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calendar } from 'lucide-react';
 import { EnergyMonthlyPoint } from '../../types/energy';
 import { formatAnomesLabel, formatBrl, formatBrlCompact, formatInt } from './energyFormatters';
+import { parseAnomesValues } from '../../utils/anomesRange';
 
 interface EnergyMonthlyChartProps {
   monthly: EnergyMonthlyPoint[];
@@ -21,9 +22,10 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
     ...monthly.map((m) => Math.max(Math.abs(m.grossCost), Math.abs(m.grossCredit), Math.abs(m.netTotal)))
   );
 
+  const selectedList = parseAnomesValues(selectedAnomes);
   const activePoint =
     hoveredMonth ||
-    (selectedAnomes !== 'ALL' ? monthly.find((m) => m.anomes === selectedAnomes) || null : null);
+    (selectedList.length === 1 ? monthly.find((m) => m.anomes === selectedList[0]) || null : null);
 
   return (
     <section className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5">
@@ -87,7 +89,7 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
           {monthly.map((m) => {
             const costH = Math.max(6, Math.round((Math.abs(m.grossCost) / maxMagnitude) * 112));
             const creditH = m.grossCredit > 0 ? Math.max(6, Math.round((m.grossCredit / maxMagnitude) * 112)) : 0;
-            const isSelected = selectedAnomes === m.anomes;
+            const isSelected = selectedList.includes(m.anomes);
 
             return (
               <button
@@ -95,7 +97,9 @@ export const EnergyMonthlyChart: React.FC<EnergyMonthlyChartProps> = ({
                 type="button"
                 onMouseEnter={() => setHoveredMonth(m)}
                 onMouseLeave={() => setHoveredMonth(null)}
-                onClick={() => onSelectMonth(isSelected ? 'ALL' : m.anomes)}
+                onClick={() =>
+                  onSelectMonth(isSelected && selectedList.length === 1 ? 'ALL' : m.anomes)
+                }
                 className={`group flex flex-col items-center p-2 rounded-xl border transition-all cursor-pointer ${
                   isSelected
                     ? 'border-[#315F52] bg-[#EBF2EE] ring-1 ring-[#315F52]'

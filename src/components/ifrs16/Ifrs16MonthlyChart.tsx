@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calendar } from 'lucide-react';
 import { Ifrs16MonthlyPoint } from '../../types/ifrs16';
 import { formatAnomesLabel, formatBrl, formatBrlCompact, formatInt } from '../b2b/b2bFormatters';
+import { parseAnomesValues } from '../../utils/anomesRange';
 
 interface Ifrs16MonthlyChartProps {
   monthly: Ifrs16MonthlyPoint[];
@@ -17,9 +18,10 @@ export const Ifrs16MonthlyChart: React.FC<Ifrs16MonthlyChartProps> = ({
   const [hoveredMonth, setHoveredMonth] = useState<Ifrs16MonthlyPoint | null>(null);
 
   const maxMagnitude = Math.max(1, ...monthly.map((m) => Math.abs(m.total)));
+  const selectedList = parseAnomesValues(selectedAnomes);
   const activePoint =
     hoveredMonth ||
-    (selectedAnomes !== 'ALL' ? monthly.find((m) => m.anomes === selectedAnomes) || null : null);
+    (selectedList.length === 1 ? monthly.find((m) => m.anomes === selectedList[0]) || null : null);
 
   return (
     <section className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-5">
@@ -68,7 +70,7 @@ export const Ifrs16MonthlyChart: React.FC<Ifrs16MonthlyChartProps> = ({
               Math.abs(m.total) > 0
                 ? Math.max(8, Math.round((Math.abs(m.total) / maxMagnitude) * 96))
                 : 0;
-            const isSelected = selectedAnomes === m.anomes;
+            const isSelected = selectedList.includes(m.anomes);
 
             return (
               <button
@@ -76,7 +78,9 @@ export const Ifrs16MonthlyChart: React.FC<Ifrs16MonthlyChartProps> = ({
                 type="button"
                 onMouseEnter={() => setHoveredMonth(m)}
                 onMouseLeave={() => setHoveredMonth(null)}
-                onClick={() => onSelectMonth(isSelected ? 'ALL' : m.anomes)}
+                onClick={() =>
+                  onSelectMonth(isSelected && selectedList.length === 1 ? 'ALL' : m.anomes)
+                }
                 className={`group flex flex-col items-center px-1.5 py-2 rounded-xl border transition-all cursor-pointer min-w-0 ${
                   isSelected
                     ? 'border-[#315F52] bg-[#EBF2EE] ring-1 ring-[#315F52]'
