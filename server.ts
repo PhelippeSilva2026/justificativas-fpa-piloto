@@ -102,6 +102,11 @@ import {
   verifyAdminBearerToken,
   verifyAdminPassword,
 } from './server/accessAnalytics';
+import {
+  buildUpdatedJustificationPayload,
+  flattenJustificationSnapshot,
+  resolveJustificationAuditContext,
+} from './server/justificationAudit';
 
 dotenv.config();
 EventEmitter.defaultMaxListeners = 100;
@@ -959,86 +964,7 @@ const JUSTIFICATIONS_BQ_DATASET = process.env.JUSTIFICATIONS_BQ_DATASET || '4195
 const JUSTIFICATIONS_BQ_HISTORY_TABLE =
   process.env.JUSTIFICATIONS_BQ_HISTORY_TABLE || 'JUSTIFICATIVAS_FPA_BUCKET_HIST';
 
-type StoredImpact = {
-  id?: unknown;
-  name?: unknown;
-  value?: unknown;
-  justification?: unknown;
-};
-
-const normalizedCompanyName = (companyId: string) => {
-  const company = companyId.toLowerCase();
-  if (company === 'nio') return 'NIO';
-  if (company === 'vtal') return 'V.tal';
-  if (company === 'tecto') return 'Tecto';
-  return companyId;
-};
-
-const periodToBigQueryDate = (period: string) => {
-  const match = period.match(/^(\d{4})[\/-](\d{1,2})$/);
-  if (!match) return null;
-  const month = Number(match[2]);
-  if (month < 1 || month > 12) return null;
-  return `${match[1]}-${String(month).padStart(2, '0')}-01`;
-};
-
-const flattenJustificationSnapshot = (
-  companyId: string,
-  objectPath: string,
-  payload: Record<string, unknown>,
-  period: string,
-) => {
-  const periodDate = periodToBigQueryDate(period);
-  if (!periodDate) throw new Error(`Período inválido para sincronização: ${period}`);
-  const row = payload.row && typeof payload.row === 'object' ? payload.row as Record<string, unknown> : {};
-  const periods = payload.periods && typeof payload.periods === 'object' ? payload.periods as Record<string, unknown> : {};
-  const periodData = periods[period] && typeof periods[period] === 'object' ? periods[period] as Record<string, unknown> : {};
-  const metadataByPeriod = payload.periodMetadata && typeof payload.periodMetadata === 'object' ? payload.periodMetadata as Record<string, unknown> : {};
-  const periodMetadata = metadataByPeriod[period] && typeof metadataByPeriod[period] === 'object' ? metadataByPeriod[period] as Record<string, unknown> : {};
-  const updatedAt = String(periodMetadata.updatedAt || payload.updatedAt || new Date().toISOString());
-  const updatedBy = String(periodMetadata.updatedBy || payload.updatedBy || 'Usuário da aplicação');
-  const snapshotId = createHash('sha256').update(`${companyId}|${payload.rowId}|${period}|${updatedAt}`).digest('hex');
-  const groups = [
-    { key: 'momImpacts', comparison: 'MOM_VS_MES_ANTERIOR' },
-    { key: 'vsOrcadoImpacts', comparison: 'MES_VS_ORCADO' },
-    { key: 'ytdImpacts', comparison: 'YTD_VS_ORCADO' },
-  ];
-  const rows: Array<Record<string, unknown>> = [];
-
-  for (const group of groups) {
-    const impacts = Array.isArray(periodData[group.key]) ? periodData[group.key] as StoredImpact[] : [];
-    for (const impact of impacts) {
-      const numericValue = Number(impact.value);
-      rows.push({
-        SNAPSHOT_ID: snapshotId,
-        COMPANY_ID: companyId.toLowerCase(),
-        EMPRESA: normalizedCompanyName(companyId),
-        ROW_ID: String(payload.rowId || ''),
-        CLASSIFICACAO_FPA: String(payload.classification || row.n3 || ''),
-        DIRETORIA: String(row.diretoria || '-'), AREA: String(row.area || '-'),
-        NIVEL_2: String(row.nivel2 || '-'), NIVEL_3: String(row.nivel3 || '-'), NIVEL_4: String(row.nivel4 || '-'),
-        ANOMES: periodDate, PERIODO: period, TIPO_COMPARACAO: group.comparison,
-        IMPACT_ID: String(impact.id || ''), IMPACTO: String(impact.name || ''),
-        VALOR: Number.isFinite(numericValue) ? numericValue : 0,
-        JUSTIFICATIVA: String(impact.justification || ''), UPDATED_AT: updatedAt, UPDATED_BY: updatedBy,
-        OBJECT_PATH: objectPath, IS_EMPTY_SNAPSHOT: false,
-      });
-    }
-  }
-
-  if (rows.length === 0) {
-    rows.push({
-      SNAPSHOT_ID: snapshotId, COMPANY_ID: companyId.toLowerCase(), EMPRESA: normalizedCompanyName(companyId),
-      ROW_ID: String(payload.rowId || ''), CLASSIFICACAO_FPA: String(payload.classification || row.n3 || ''),
-      DIRETORIA: String(row.diretoria || '-'), AREA: String(row.area || '-'),
-      NIVEL_2: String(row.nivel2 || '-'), NIVEL_3: String(row.nivel3 || '-'), NIVEL_4: String(row.nivel4 || '-'),
-      ANOMES: periodDate, PERIODO: period, TIPO_COMPARACAO: 'SEM_IMPACTOS', IMPACT_ID: '', IMPACTO: '',
-      VALOR: 0, JUSTIFICATIVA: '', UPDATED_AT: updatedAt, UPDATED_BY: updatedBy,
-      OBJECT_PATH: objectPath, IS_EMPTY_SNAPSHOT: true,
-    });
-  }
-  return rows;
-};
+// Funções de achatamento e normalização de snapshots ficam em ./server/justificationAudit.ts
 
 async function syncJustificationSnapshotToBigQuery(
   companyId: string, objectPath: string, payload: Record<string, unknown>, period: string,
@@ -1189,16 +1115,34 @@ async function getCompanyEntriesFast(companyId: string, forceRefresh = false): P
 // A condição de geração impede que duas gravações concorrentes apaguem alterações.
 app.post('/api/gcp/justifications/save-row', async (req: Request, res: Response) => {
   try {
-    const { companyId = 'nio', period = '', row, justifications, user = 'Usuário da aplicação' } = req.body;
+    const body = (req.body || {}) as {
+      companyId?: unknown;
+      period?: unknown;
+      row?: Record<string, unknown>;
+      justifications?: unknown;
+      user?: unknown;
+      visitorId?: unknown;
+    };
+    const companyId = typeof body.companyId === 'string' && body.companyId.trim() ? body.companyId : 'nio';
+    const period = typeof body.period === 'string' ? body.period.trim() : '';
+    const row = body.row;
+    const justifications = body.justifications;
+
     if (!row || !row.id || !justifications || !period) {
       return res.status(400).json({ success: false, message: 'Linha, mês e justificativas são obrigatórios.' });
     }
     if (String(period).trim() !== EDITABLE_JUSTIFICATION_PERIOD) {
       return res.status(403).json({
         success: false,
-        message: `O período ${String(period).trim()} está bloqueado para edição. Apenas ${EDITABLE_JUSTIFICATION_PERIOD} está liberado.`,
+        message: `O período ${period} está bloqueado para edição. Apenas ${EDITABLE_JUSTIFICATION_PERIOD} está liberado.`,
       });
     }
+
+    const audit = await resolveJustificationAuditContext({
+      req,
+      bodyUser: body.user,
+      bodyVisitorId: body.visitorId,
+    });
 
     const cleanCompany = safeObjectSegment(companyId, 'nio');
     const bucketName = sharedJustificationsBucket();
@@ -1218,37 +1162,15 @@ app.post('/api/gcp/justifications/save-row', async (req: Request, res: Response)
           generation = Number(metadata.generation || 0);
         }
 
-        const currentPeriods = (current.periods && typeof current.periods === 'object')
-          ? current.periods as Record<string, unknown>
-          : {};
-        // Compatibilidade com algum arquivo criado no formato anterior.
-        if (current.period && current.justifications && !currentPeriods[String(current.period)]) {
-          currentPeriods[String(current.period)] = current.justifications;
-        }
-        const periodMetadata = (current.periodMetadata && typeof current.periodMetadata === 'object')
-          ? current.periodMetadata as Record<string, unknown>
-          : {};
-        currentPeriods[period] = justifications;
-        periodMetadata[period] = { updatedAt, updatedBy: user };
-
-        const payload = {
-          schemaVersion: 2,
-          companyId: cleanCompany,
-          rowId: row.id,
-          classification: row.n3,
-          row: {
-            diretoria: row.diretoria || '-',
-            area: row.area || '-',
-            nivel2: row.n2 || '-',
-            nivel3: row.n1 || '-',
-            nivel4: row.responsavel || '-',
-            n3: row.n3 || '-',
-          },
-          periods: currentPeriods,
-          periodMetadata,
+        const payload = buildUpdatedJustificationPayload({
+          existingPayload: current,
+          cleanCompany,
+          period,
+          row,
+          justifications,
           updatedAt,
-          updatedBy: user,
-        };
+          audit,
+        });
 
         await file.save(JSON.stringify(payload, null, 2), {
           contentType: 'application/json',
@@ -1256,7 +1178,13 @@ app.post('/api/gcp/justifications/save-row', async (req: Request, res: Response)
           preconditionOpts: { ifGenerationMatch: generation },
           metadata: {
             cacheControl: 'no-store',
-            metadata: { companyId: cleanCompany, rowId: String(row.id), updatedAt },
+            metadata: {
+              companyId: cleanCompany,
+              rowId: String(row.id),
+              updatedAt,
+              updatedBy: audit.updatedBy,
+              ...(audit.visitorId ? { visitorId: audit.visitorId } : {}),
+            },
           },
         });
 
@@ -1283,6 +1211,9 @@ app.post('/api/gcp/justifications/save-row', async (req: Request, res: Response)
           objectPath,
           period,
           updatedAt,
+          updatedBy: audit.updatedBy,
+          visitorId: audit.visitorId || null,
+          identitySource: audit.identitySource,
           bigQuerySynced: true,
           bigQueryRows: syncedRows,
         });

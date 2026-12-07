@@ -11,7 +11,12 @@ import { calculateDREFromRaw, convertGcpRowsToWorkbook } from './utils/gcpConnec
 import { COMPANIES, getCompanyWorkbook, getCompanySampleJustifications } from './utils/companyConfigs';
 import { isWithinReconciliationTolerance } from './utils/formatters';
 import { FinancialModuleId, FINANCIAL_MODULES, PlatformPageId } from './config/modules';
-import { trackPageAccess } from './utils/accessTracker';
+import { getOrCreateVisitorId, getSavedUserIdentity, trackPageAccess } from './utils/accessTracker';
+import {
+  buildJustificationSaveRequestBody,
+  MISSING_IDENTITY_SAVE_MESSAGE,
+  parseClientUserIdentity,
+} from './utils/justificationIdentity';
 import { PlatformPageRouter } from './components/PlatformPageRouter';
 import { DatabaseUpdatingNotice } from './components/DatabaseUpdatingNotice';
 import { GCP_CREDENTIALS_UPDATED_EVENT, syncStoredCredentialsIfNeeded } from './utils/gcpCredentialsSync';
@@ -155,9 +160,11 @@ export default function App() {
     null
   );
   const [cloudSaveStatus, setCloudSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [cloudSaveErrorDetail, setCloudSaveErrorDetail] = useState<string | null>(null);
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pendingSaveCallbacksRef = useRef<Record<string, () => Promise<void>>>({});
   const statusHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastIdentityWarningAtRef = useRef<number>(0);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -742,6 +749,12 @@ export default function App() {
     });
 
     if (!companyId) return;
+    const initialIdentity = parseClientUserIdentity(getSavedUserIdentity());
+    if (!initialIdentity.isIdentified && Date.now() - lastIdentityWarningAtRef.current > 4500) {
+      lastIdentityWarningAtRef.current = Date.now();
+      showToast(MISSING_IDENTITY_SAVE_MESSAGE, 'error');
+    }
+
     const rowToSave = selectedRow;
     const timerKey = `${companyId}:${rowToSave.id}`;
     if (saveTimersRef.current[timerKey]) {
@@ -752,21 +765,36 @@ export default function App() {
       statusHideTimerRef.current = null;
     }
     const persistChanges = async () => {
+      const savePayloadResult = buildJustificationSaveRequestBody({
+        companyId,
+        period: selectedPeriod,
+        row: rowToSave,
+        justifications: updated,
+        rawUserIdentity: getSavedUserIdentity(),
+        visitorId: getOrCreateVisitorId(),
+      });
+
+      if (!savePayloadResult.ok) {
+        setCloudSaveErrorDetail(savePayloadResult.errorMessage);
+        setCloudSaveStatus('error');
+        showToast(savePayloadResult.errorMessage, 'error');
+        delete saveTimersRef.current[timerKey];
+        delete pendingSaveCallbacksRef.current[timerKey];
+        return;
+      }
+
+      setCloudSaveErrorDetail(null);
       setCloudSaveStatus('saving');
       try {
         const response = await fetch('/api/gcp/justifications/save-row', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            companyId,
-            period: selectedPeriod,
-            row: rowToSave,
-            justifications: updated,
-          }),
+          body: JSON.stringify(savePayloadResult.body),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const result = await response.json();
         if (!result.success) throw new Error(result.message || 'Falha ao salvar');
+        setCloudSaveErrorDetail(null);
         setCloudSaveStatus('saved');
         if (statusHideTimerRef.current) {
           clearTimeout(statusHideTimerRef.current);
@@ -777,6 +805,7 @@ export default function App() {
         }, 2800);
       } catch (error) {
         console.error('Erro ao salvar justificativa no Banco de Dados:', error);
+        setCloudSaveErrorDetail(null);
         setCloudSaveStatus('error');
       } finally {
         delete saveTimersRef.current[timerKey];
@@ -1204,7 +1233,7 @@ export default function App() {
                     ? `Sincronizando justificativa de ${company.shortName} (${selectedPeriod})...`
                     : cloudSaveStatus === 'saved'
                     ? `Registro atualizado com sucesso para ${company.shortName} (${selectedPeriod})`
-                    : 'Verifique sua conexão e tente novamente'}
+                    : cloudSaveErrorDetail || 'Verifique sua conexão e tente novamente'}
                 </p>
               </div>
             </div>
