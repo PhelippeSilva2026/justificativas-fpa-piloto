@@ -33,16 +33,21 @@ export interface PlanFinFilterOptions {
   subPacotes: PlanFinSubPacoteOption[];
 }
 
+export type PlanFinScenarioKey = 'bgt' | 'act' | 'fct84' | 'fct102' | 'fct111';
+
 export interface PlanFinScenarioMetrics {
   bgtMonth: number;
   actMonth: number;
+  fct111Month: number;
   fct102Month: number;
   fct84Month: number;
   bgtYtd: number;
   actYtd: number;
+  fct111Ytd: number;
   fct102Ytd: number;
   fct84Ytd: number;
   bgtFy: number;
+  fct111Fy: number;
   fct102Fy: number;
   fct84Fy: number;
   fct48Fy: number;
@@ -79,6 +84,7 @@ export interface PlanFinMonthlyPoint {
   anomes: string;
   bgt: number;
   act: number;
+  fct111: number;
   fct102: number;
   fct84: number;
 }

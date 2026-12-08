@@ -14,8 +14,8 @@ import {
 import { PlanFinFilterBar } from '../../components/planfin/PlanFinFilterBar';
 import { PlanFinKpiStrip } from '../../components/planfin/PlanFinKpiStrip';
 import { PlanFinMatrix } from '../../components/planfin/PlanFinMatrix';
+import { PlanFinTargetScenarioKey } from '../../components/planfin/planFinScenarios';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
-import { parseAnomesValues } from '../../utils/anomesRange';
 import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
 
 interface CentralPlanoFimPageProps {
@@ -31,7 +31,7 @@ const DEFAULT_FILTERS: PlanFinFilterState = {
 export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBackToHub }) => {
   const [filters, setFilters] = useState<PlanFinFilterState>(DEFAULT_FILTERS);
   const [filterOptions, setFilterOptions] = useState<PlanFinFilterOptions | null>(null);
-  const [scenarioMode, setScenarioMode] = useState<'actual' | 'fct102' | 'fct84'>('actual');
+  const [targetScenario, setTargetScenario] = useState<PlanFinTargetScenarioKey>('bgt');
 
   const [dashboard, setDashboard] = useState<PlanFinDashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -109,26 +109,9 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
     return () => controller.abort();
   }, [queryString, reloadNonce]);
 
-  const handlePatchFilters = useCallback(
-    (patch: Partial<PlanFinFilterState>) => {
-      setFilters((prev) => {
-        const next = { ...prev, ...patch };
-        if (patch.anomes && filterOptions) {
-          const selected = parseAnomesValues(patch.anomes);
-          const checkKey =
-            selected.length > 0 ? selected[selected.length - 1] : filterOptions.defaultAnomes;
-          const monthInfo = filterOptions.months.find((m) => m.value === checkKey);
-          if (monthInfo && !monthInfo.hasFullActual) {
-            setScenarioMode((curr) => (curr === 'actual' ? 'fct102' : curr));
-          } else if (monthInfo && monthInfo.hasFullActual) {
-            setScenarioMode((curr) => (curr === 'fct102' ? 'actual' : curr));
-          }
-        }
-        return next;
-      });
-    },
-    [filterOptions]
-  );
+  const handlePatchFilters = useCallback((patch: Partial<PlanFinFilterState>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const handleResetFilters = useCallback(() => {
     setFilters({
@@ -136,7 +119,7 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
       pacote: 'ALL',
       subPacote: 'ALL',
     });
-    setScenarioMode('actual');
+    setTargetScenario('bgt');
   }, [filterOptions]);
 
   const handleExportExcel = useCallback(async () => {
@@ -266,15 +249,15 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
               summary={dashboard.summary}
               refMonth={dashboard.refMonth}
               anomesFilter={filters.anomes}
-              scenarioMode={scenarioMode}
+              targetScenario={targetScenario}
             />
 
             <PlanFinMatrix
               packages={dashboard.packages}
               refMonth={dashboard.refMonth}
               filters={filters}
-              scenarioMode={scenarioMode}
-              onChangeScenarioMode={setScenarioMode}
+              targetScenario={targetScenario}
+              onChangeTargetScenario={setTargetScenario}
               onSelectFilter={handlePatchFilters}
             />
           </>

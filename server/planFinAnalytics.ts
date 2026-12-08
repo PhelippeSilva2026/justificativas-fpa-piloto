@@ -7,7 +7,7 @@ const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
 const BASE_SCOPE_WHERE = `
   TRIM(NIVEL_2) = 'V.tal'
   AND TRIM(NIVEL_1) = '(-) OPEX'
-  AND UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 10+2 BANCO', 'FCST 8+4', 'FCST 4+8')
+  AND UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 11+1 BANCO', 'FCST 10+2 BANCO', 'FCST 8+4', 'FCST 4+8')
 `;
 const MONTH_EXPR = "SAFE_CAST(SPLIT(TRIM(anomes), '/')[SAFE_OFFSET(1)] AS INT64)";
 
@@ -173,13 +173,16 @@ export async function getPlanFinFilterOptions(bigquery: BigQuery) {
 interface ScenarioMetrics {
   bgtMonth: number;
   actMonth: number;
+  fct111Month: number;
   fct102Month: number;
   fct84Month: number;
   bgtYtd: number;
   actYtd: number;
+  fct111Ytd: number;
   fct102Ytd: number;
   fct84Ytd: number;
   bgtFy: number;
+  fct111Fy: number;
   fct102Fy: number;
   fct84Fy: number;
   fct48Fy: number;
@@ -189,13 +192,16 @@ function emptyMetrics(): ScenarioMetrics {
   return {
     bgtMonth: 0,
     actMonth: 0,
+    fct111Month: 0,
     fct102Month: 0,
     fct84Month: 0,
     bgtYtd: 0,
     actYtd: 0,
+    fct111Ytd: 0,
     fct102Ytd: 0,
     fct84Ytd: 0,
     bgtFy: 0,
+    fct111Fy: 0,
     fct102Fy: 0,
     fct84Fy: 0,
     fct48Fy: 0,
@@ -205,13 +211,16 @@ function emptyMetrics(): ScenarioMetrics {
 function addMetrics(target: ScenarioMetrics, src: ScenarioMetrics) {
   target.bgtMonth += src.bgtMonth;
   target.actMonth += src.actMonth;
+  target.fct111Month += src.fct111Month;
   target.fct102Month += src.fct102Month;
   target.fct84Month += src.fct84Month;
   target.bgtYtd += src.bgtYtd;
   target.actYtd += src.actYtd;
+  target.fct111Ytd += src.fct111Ytd;
   target.fct102Ytd += src.fct102Ytd;
   target.fct84Ytd += src.fct84Ytd;
   target.bgtFy += src.bgtFy;
+  target.fct111Fy += src.fct111Fy;
   target.fct102Fy += src.fct102Fy;
   target.fct84Fy += src.fct84Fy;
   target.fct48Fy += src.fct48Fy;
@@ -221,13 +230,16 @@ function mapMetricsRow(r: Record<string, unknown>): ScenarioMetrics {
   return {
     bgtMonth: numVal(r.bgt_month),
     actMonth: numVal(r.act_month),
+    fct111Month: numVal(r.fct111_month),
     fct102Month: numVal(r.fct102_month),
     fct84Month: numVal(r.fct84_month),
     bgtYtd: numVal(r.bgt_ytd),
     actYtd: numVal(r.act_ytd),
+    fct111Ytd: numVal(r.fct111_ytd),
     fct102Ytd: numVal(r.fct102_ytd),
     fct84Ytd: numVal(r.fct84_ytd),
     bgtFy: numVal(r.bgt_fy),
+    fct111Fy: numVal(r.fct111_fy),
     fct102Fy: numVal(r.fct102_fy),
     fct84Fy: numVal(r.fct84_fy),
     fct48Fy: numVal(r.fct48_fy),
@@ -281,13 +293,16 @@ export async function getPlanFinDashboardData(
   const metricSelectCols = `
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_month,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_month,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 11+1 BANCO' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct111_month,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_month,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${periodExpr} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_month,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act_ytd,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 11+1 BANCO' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct111_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' AND ${MONTH_EXPR} <= ${refMonth} THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_ytd,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt_fy,
+    COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 11+1 BANCO' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct111_fy,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102_fy,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84_fy,
     COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 4+8' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct48_fy
@@ -304,7 +319,7 @@ export async function getPlanFinDashboardData(
        FROM ${DRE_EXEC_TABLE}
        WHERE ${whereSql}
        GROUP BY 1, 2, 3
-       ORDER BY ABS(bgt_ytd) + ABS(act_ytd) + ABS(fct102_ytd) DESC`,
+       ORDER BY ABS(bgt_ytd) + ABS(act_ytd) + ABS(fct111_ytd) + ABS(fct102_ytd) DESC`,
       queryParams
     ),
     runBqQuery(
@@ -314,6 +329,7 @@ export async function getPlanFinDashboardData(
          TRIM(anomes) AS anomes,
          COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'BUDGET 2026' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS bgt,
          COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'ACTUAL 2026' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS act,
+         COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 11+1 BANCO' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct111,
          COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct102,
          COALESCE(SUM(CASE WHEN UPPER(TRIM(TIPO)) = 'FCST 8+4' THEN (-COALESCE(valor, 0)) ELSE 0 END), 0) AS fct84
        FROM ${DRE_EXEC_TABLE}
@@ -366,12 +382,18 @@ export async function getPlanFinDashboardData(
     const hasNonZero =
       Math.abs(m.bgtMonth) >= 0.01 ||
       Math.abs(m.actMonth) >= 0.01 ||
+      Math.abs(m.fct111Month) >= 0.01 ||
       Math.abs(m.fct102Month) >= 0.01 ||
+      Math.abs(m.fct84Month) >= 0.01 ||
       Math.abs(m.bgtYtd) >= 0.01 ||
       Math.abs(m.actYtd) >= 0.01 ||
+      Math.abs(m.fct111Ytd) >= 0.01 ||
       Math.abs(m.fct102Ytd) >= 0.01 ||
+      Math.abs(m.fct84Ytd) >= 0.01 ||
       Math.abs(m.bgtFy) >= 0.01 ||
-      Math.abs(m.fct102Fy) >= 0.01;
+      Math.abs(m.fct111Fy) >= 0.01 ||
+      Math.abs(m.fct102Fy) >= 0.01 ||
+      Math.abs(m.fct84Fy) >= 0.01;
     if (!hasNonZero) continue;
 
     addMetrics(totalSummary, m);
@@ -450,6 +472,7 @@ export async function getPlanFinDashboardData(
       anomes: String(r.anomes || ''),
       bgt: numVal(r.bgt),
       act: numVal(r.act),
+      fct111: numVal(r.fct111),
       fct102: numVal(r.fct102),
       fct84: numVal(r.fct84),
     })),
@@ -474,32 +497,50 @@ export async function exportPlanFinExcelBuffer(
       pacote: string;
       bgtMonth: number;
       actMonth: number;
+      fct111Month: number;
       fct102Month: number;
+      fct84Month: number;
       bgtYtd: number;
       actYtd: number;
+      fct111Ytd: number;
       fct102Ytd: number;
+      fct84Ytd: number;
       bgtFy: number;
+      fct111Fy: number;
       fct102Fy: number;
+      fct84Fy: number;
       subPackages: Array<{
         subPacote: string;
         bgtMonth: number;
         actMonth: number;
+        fct111Month: number;
         fct102Month: number;
+        fct84Month: number;
         bgtYtd: number;
         actYtd: number;
+        fct111Ytd: number;
         fct102Ytd: number;
+        fct84Ytd: number;
         bgtFy: number;
+        fct111Fy: number;
         fct102Fy: number;
+        fct84Fy: number;
         classifications: Array<{
           classificacao: string;
           bgtMonth: number;
           actMonth: number;
+          fct111Month: number;
           fct102Month: number;
+          fct84Month: number;
           bgtYtd: number;
           actYtd: number;
+          fct111Ytd: number;
           fct102Ytd: number;
+          fct84Ytd: number;
           bgtFy: number;
+          fct111Fy: number;
           fct102Fy: number;
+          fct84Fy: number;
         }>;
       }>;
     }>;
@@ -526,7 +567,9 @@ export async function exportPlanFinExcelBuffer(
           REAL_ACUM_YTD_BRL: Math.round(cls.actYtd * 100) / 100,
           REAL_X_ORC_YTD_BRL: Math.round((cls.actYtd - cls.bgtYtd) * 100) / 100,
           BGT_FY_2026_BRL: Math.round(cls.bgtFy * 100) / 100,
+          FCST_8_4_FY_BRL: Math.round(cls.fct84Fy * 100) / 100,
           FCST_10_2_FY_BRL: Math.round(cls.fct102Fy * 100) / 100,
+          FCST_11_1_FY_BRL: Math.round(cls.fct111Fy * 100) / 100,
         });
       }
     }

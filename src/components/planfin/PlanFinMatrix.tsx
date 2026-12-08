@@ -1,13 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { PlanFinFilterState, PlanFinPacoteRow, PlanFinScenarioMetrics } from '../../types/planFin';
+import { PlanFinFilterState, PlanFinPacoteRow } from '../../types/planFin';
 import { formatAnomesSelectionLabel, parseAnomesMonthNums } from '../../utils/anomesRange';
+import {
+  PLAN_FIN_TARGET_SCENARIOS,
+  PlanFinTargetScenarioKey,
+  pickTargetScenarioPair,
+  TARGET_SCENARIO_BY_KEY,
+} from './planFinScenarios';
 
 interface PlanFinMatrixProps {
   packages: PlanFinPacoteRow[];
   refMonth: number;
   filters: PlanFinFilterState;
-  scenarioMode: 'actual' | 'fct102' | 'fct84';
-  onChangeScenarioMode: (mode: 'actual' | 'fct102' | 'fct84') => void;
+  targetScenario: PlanFinTargetScenarioKey;
+  onChangeTargetScenario: (scenario: PlanFinTargetScenarioKey) => void;
   onSelectFilter: (patch: Partial<PlanFinFilterState>) => void;
 }
 
@@ -57,28 +63,28 @@ function formatMoney(value: number, unit: 'mm' | 'brl'): string {
   }).format(safe);
 }
 
-function calcVarPct(compareVal: number, orcVal: number): number | null {
-  if (!Number.isFinite(orcVal) || Math.abs(orcVal) < 1) return null;
-  return ((compareVal - orcVal) / Math.abs(orcVal)) * 100;
+function calcVarPct(realVal: number, baseVal: number): number | null {
+  if (!Number.isFinite(baseVal) || Math.abs(baseVal) < 1) return null;
+  return ((realVal - baseVal) / Math.abs(baseVal)) * 100;
 }
 
 function OpexStatusDot({
-  compareVal,
-  orcVal,
+  realVal,
+  baseVal,
 }: {
-  compareVal: number;
-  orcVal: number;
+  realVal: number;
+  baseVal: number;
 }) {
-  const diff = compareVal - orcVal;
+  const diff = realVal - baseVal;
   let fill = '#94A39D';
   let label = 'Sem base';
-  if (Math.abs(orcVal) >= 1 || Math.abs(compareVal) >= 1) {
+  if (Math.abs(baseVal) >= 1 || Math.abs(realVal) >= 1) {
     if (diff <= 0) {
       fill = '#16A34A';
-      label = 'Dentro ou abaixo do orçamento';
+      label = 'Dentro ou abaixo da base';
     } else {
       fill = '#DC2626';
-      label = 'Acima do orçamento';
+      label = 'Acima da base';
     }
   }
   return (
@@ -104,28 +110,19 @@ function OpexStatusDot({
   );
 }
 
-function pickScenarioPair(
-  m: PlanFinScenarioMetrics,
-  mode: 'actual' | 'fct102' | 'fct84'
-): { monthVal: number; ytdVal: number } {
-  if (mode === 'fct102') return { monthVal: m.fct102Month, ytdVal: m.fct102Ytd };
-  if (mode === 'fct84') return { monthVal: m.fct84Month, ytdVal: m.fct84Ytd };
-  return { monthVal: m.actMonth, ytdVal: m.actYtd };
-}
-
 export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
   packages,
   refMonth,
   filters,
-  scenarioMode,
-  onChangeScenarioMode,
+  targetScenario,
+  onChangeTargetScenario,
   onSelectFilter,
 }) => {
   const [unit, setUnit] = useState<'mm' | 'brl'>('mm');
   const [expandedPkgKeys, setExpandedPkgKeys] = useState<Record<string, boolean>>({});
   const [expandedSubKeys, setExpandedSubKeys] = useState<Record<string, boolean>>({});
 
-  // Por padrão, abre os pacotes (Nível 3 -> Nível 4) igual à visão executiva do anexo
+  // Por padrão, abre os pacotes (Nível 3 -> Nível 4) igual à visão executiva
   useEffect(() => {
     setExpandedPkgKeys((prev) => {
       if (Object.keys(prev).length > 0) return prev;
@@ -155,22 +152,22 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
         : `${monthShort}/26`;
   const unitSuffix = unit === 'mm' ? 'R$MM' : 'R$';
 
-  const compareShortHeader = scenarioMode === 'actual' ? 'REAL' : 'FCST';
+  const baseShortHeader = TARGET_SCENARIO_BY_KEY[targetScenario].shortHeader;
 
   const totals = useMemo(() => {
     return packages.reduce(
       (acc, p) => {
-        const pair = pickScenarioPair(p, scenarioMode);
+        const basePair = pickTargetScenarioPair(p, targetScenario);
         return {
-          bgtMonth: acc.bgtMonth + p.bgtMonth,
-          compareMonth: acc.compareMonth + pair.monthVal,
-          bgtYtd: acc.bgtYtd + p.bgtYtd,
-          compareYtd: acc.compareYtd + pair.ytdVal,
+          baseMonth: acc.baseMonth + basePair.monthVal,
+          realMonth: acc.realMonth + p.actMonth,
+          baseYtd: acc.baseYtd + basePair.ytdVal,
+          realYtd: acc.realYtd + p.actYtd,
         };
       },
-      { bgtMonth: 0, compareMonth: 0, bgtYtd: 0, compareYtd: 0 }
+      { baseMonth: 0, realMonth: 0, baseYtd: 0, realYtd: 0 }
     );
-  }, [packages, scenarioMode]);
+  }, [packages, targetScenario]);
 
   const allPkgsExpanded = useMemo(
     () => packages.length > 0 && packages.every((p) => expandedPkgKeys[p.key]),
@@ -205,50 +202,34 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
     setExpandedSubKeys((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const totalVarMonth = totals.compareMonth - totals.bgtMonth;
-  const totalVarMonthPct = calcVarPct(totals.compareMonth, totals.bgtMonth);
-  const totalVarYtd = totals.compareYtd - totals.bgtYtd;
-  const totalVarYtdPct = calcVarPct(totals.compareYtd, totals.bgtYtd);
+  const totalVarMonth = totals.realMonth - totals.baseMonth;
+  const totalVarMonthPct = calcVarPct(totals.realMonth, totals.baseMonth);
+  const totalVarYtd = totals.realYtd - totals.baseYtd;
+  const totalVarYtdPct = calcVarPct(totals.realYtd, totals.baseYtd);
 
   return (
     <section className="bg-white border border-[#D5DCD2] shadow-xs rounded-2xl p-4 sm:p-5">
       {/* Barra de controle da matriz */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 bg-[#F3F6F3] border border-[#D5DCD2] rounded-xl gap-0.5">
-            <button
-              type="button"
-              onClick={() => onChangeScenarioMode('actual')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                scenarioMode === 'actual'
-                  ? 'bg-[#315F52] text-white'
-                  : 'text-[#52605A] hover:text-[#1E3A32]'
-              }`}
-            >
-              Realizado (Actual)
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeScenarioMode('fct102')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                scenarioMode === 'fct102'
-                  ? 'bg-[#315F52] text-white'
-                  : 'text-[#52605A] hover:text-[#1E3A32]'
-              }`}
-            >
-              Fcst 10+2
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeScenarioMode('fct84')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                scenarioMode === 'fct84'
-                  ? 'bg-[#315F52] text-white'
-                  : 'text-[#52605A] hover:text-[#1E3A32]'
-              }`}
-            >
-              Fcst 8+4
-            </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#52605A] whitespace-nowrap">
+            Realizado vs:
+          </span>
+          <div className="inline-flex flex-wrap items-center p-1 bg-[#F3F6F3] border border-[#D5DCD2] rounded-xl gap-0.5">
+            {PLAN_FIN_TARGET_SCENARIOS.map((sc) => (
+              <button
+                key={sc.key}
+                type="button"
+                onClick={() => onChangeTargetScenario(sc.key)}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  targetScenario === sc.key
+                    ? 'bg-[#315F52] text-white'
+                    : 'text-[#52605A] hover:text-[#1E3A32]'
+                }`}
+              >
+                {sc.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -295,35 +276,35 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
             <tr className="bg-[#1E3A32] text-white text-[11px] font-bold tracking-tight uppercase whitespace-nowrap">
               <th className="py-2.5 px-3 min-w-[270px]">PACOTES (N3 ▸ N4)</th>
               <th className="py-2 px-3 text-right">
-                <div>ORÇ {periodHeaderUpper}</div>
+                <div>{baseShortHeader} {periodHeaderUpper}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right">
-                <div>{compareShortHeader} {periodHeaderUpper}</div>
+                <div>REAL {periodHeaderUpper}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right bg-[#27493F]">
-                <div>{compareShortHeader} X ORÇ</div>
+                <div>REAL X {baseShortHeader}</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right bg-[#27493F]">
-                <div>{compareShortHeader} X ORÇ %</div>
+                <div>REAL X {baseShortHeader} %</div>
                 <div className="text-[9px] font-medium text-white/70">{periodHeaderUpper}</div>
               </th>
               <th className="py-2 px-3 text-right border-l border-white/15">
-                <div>ORÇ ACUM</div>
+                <div>{baseShortHeader} ACUM</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right">
-                <div>{compareShortHeader} ACUM</div>
+                <div>REAL ACUM</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right bg-[#27493F]">
-                <div>{compareShortHeader} X ORÇ YTD</div>
+                <div>REAL X {baseShortHeader} YTD</div>
                 <div className="text-[9px] font-medium text-white/70">({unitSuffix})</div>
               </th>
               <th className="py-2 px-3 text-right bg-[#27493F]">
-                <div>{compareShortHeader} X ORÇ YTD %</div>
+                <div>REAL X {baseShortHeader} YTD %</div>
                 <div className="text-[9px] font-medium text-white/70">YTD</div>
               </th>
             </tr>
@@ -340,11 +321,11 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
               packages.map((pkg) => {
                 const pkgExpanded = !!expandedPkgKeys[pkg.key];
                 const pkgSelected = filters.pacote === pkg.filterValue;
-                const pkgPair = pickScenarioPair(pkg, scenarioMode);
-                const pkgDiffMonth = pkgPair.monthVal - pkg.bgtMonth;
-                const pkgPctMonth = calcVarPct(pkgPair.monthVal, pkg.bgtMonth);
-                const pkgDiffYtd = pkgPair.ytdVal - pkg.bgtYtd;
-                const pkgPctYtd = calcVarPct(pkgPair.ytdVal, pkg.bgtYtd);
+                const pkgBase = pickTargetScenarioPair(pkg, targetScenario);
+                const pkgDiffMonth = pkg.actMonth - pkgBase.monthVal;
+                const pkgPctMonth = calcVarPct(pkg.actMonth, pkgBase.monthVal);
+                const pkgDiffYtd = pkg.actYtd - pkgBase.ytdVal;
+                const pkgPctYtd = calcVarPct(pkg.actYtd, pkgBase.ytdVal);
 
                 return (
                   <React.Fragment key={pkg.key}>
@@ -384,10 +365,10 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                         </div>
                       </td>
                       <td className="py-2 px-3 text-right tabular-nums text-[#1E3A32]">
-                        {formatMoney(pkg.bgtMonth, unit)}
+                        {formatMoney(pkgBase.monthVal, unit)}
                       </td>
                       <td className="py-2 px-3 text-right tabular-nums text-[#1E3A32]">
-                        {formatMoney(pkgPair.monthVal, unit)}
+                        {formatMoney(pkg.actMonth, unit)}
                       </td>
                       <td
                         className={`py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70 ${
@@ -401,15 +382,15 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                           <span className="text-[#1E3A32]">
                             {pkgPctMonth !== null ? `${pkgPctMonth.toFixed(0)}%` : '—'}
                           </span>
-                          <OpexStatusDot compareVal={pkgPair.monthVal} orcVal={pkg.bgtMonth} />
+                          <OpexStatusDot realVal={pkg.actMonth} baseVal={pkgBase.monthVal} />
                         </div>
                       </td>
 
                       <td className="py-2 px-3 text-right tabular-nums text-[#1E3A32] border-l border-[#D5DCD2]">
-                        {formatMoney(pkg.bgtYtd, unit)}
+                        {formatMoney(pkgBase.ytdVal, unit)}
                       </td>
                       <td className="py-2 px-3 text-right tabular-nums text-[#1E3A32]">
-                        {formatMoney(pkgPair.ytdVal, unit)}
+                        {formatMoney(pkg.actYtd, unit)}
                       </td>
                       <td
                         className={`py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70 ${
@@ -423,7 +404,7 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                           <span className="text-[#1E3A32]">
                             {pkgPctYtd !== null ? `${pkgPctYtd.toFixed(0)}%` : '—'}
                           </span>
-                          <OpexStatusDot compareVal={pkgPair.ytdVal} orcVal={pkg.bgtYtd} />
+                          <OpexStatusDot realVal={pkg.actYtd} baseVal={pkgBase.ytdVal} />
                         </div>
                       </td>
                     </tr>
@@ -433,11 +414,11 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                       pkg.subPackages.map((sub) => {
                         const subExpanded = !!expandedSubKeys[sub.key];
                         const subSelected = filters.subPacote === sub.filterValue;
-                        const subPair = pickScenarioPair(sub, scenarioMode);
-                        const subDiffMonth = subPair.monthVal - sub.bgtMonth;
-                        const subPctMonth = calcVarPct(subPair.monthVal, sub.bgtMonth);
-                        const subDiffYtd = subPair.ytdVal - sub.bgtYtd;
-                        const subPctYtd = calcVarPct(subPair.ytdVal, sub.bgtYtd);
+                        const subBase = pickTargetScenarioPair(sub, targetScenario);
+                        const subDiffMonth = sub.actMonth - subBase.monthVal;
+                        const subPctMonth = calcVarPct(sub.actMonth, subBase.monthVal);
+                        const subDiffYtd = sub.actYtd - subBase.ytdVal;
+                        const subPctYtd = calcVarPct(sub.actYtd, subBase.ytdVal);
 
                         return (
                           <React.Fragment key={sub.key}>
@@ -479,10 +460,10 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                 </div>
                               </td>
                               <td className="py-1.5 px-3 text-right tabular-nums text-[#52605A]">
-                                {formatMoney(sub.bgtMonth, unit)}
+                                {formatMoney(subBase.monthVal, unit)}
                               </td>
                               <td className="py-1.5 px-3 text-right tabular-nums text-[#1E3A32] font-medium">
-                                {formatMoney(subPair.monthVal, unit)}
+                                {formatMoney(sub.actMonth, unit)}
                               </td>
                               <td
                                 className={`py-1.5 px-3 text-right tabular-nums font-medium bg-[#F4F6F4]/80 ${
@@ -497,17 +478,17 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                     {subPctMonth !== null ? `${subPctMonth.toFixed(0)}%` : '—'}
                                   </span>
                                   <OpexStatusDot
-                                    compareVal={subPair.monthVal}
-                                    orcVal={sub.bgtMonth}
+                                    realVal={sub.actMonth}
+                                    baseVal={subBase.monthVal}
                                   />
                                 </div>
                               </td>
 
                               <td className="py-1.5 px-3 text-right tabular-nums text-[#52605A] border-l border-[#E6EBE4]">
-                                {formatMoney(sub.bgtYtd, unit)}
+                                {formatMoney(subBase.ytdVal, unit)}
                               </td>
                               <td className="py-1.5 px-3 text-right tabular-nums text-[#1E3A32] font-medium">
-                                {formatMoney(subPair.ytdVal, unit)}
+                                {formatMoney(sub.actYtd, unit)}
                               </td>
                               <td
                                 className={`py-1.5 px-3 text-right tabular-nums font-medium bg-[#F4F6F4]/80 ${
@@ -522,8 +503,8 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                     {subPctYtd !== null ? `${subPctYtd.toFixed(0)}%` : '—'}
                                   </span>
                                   <OpexStatusDot
-                                    compareVal={subPair.ytdVal}
-                                    orcVal={sub.bgtYtd}
+                                    realVal={sub.actYtd}
+                                    baseVal={subBase.ytdVal}
                                   />
                                 </div>
                               </td>
@@ -532,11 +513,11 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                             {/* Nível 3: Classificação FP&A */}
                             {subExpanded &&
                               sub.classifications.map((cls) => {
-                                const clsPair = pickScenarioPair(cls, scenarioMode);
-                                const clsDiffMonth = clsPair.monthVal - cls.bgtMonth;
-                                const clsPctMonth = calcVarPct(clsPair.monthVal, cls.bgtMonth);
-                                const clsDiffYtd = clsPair.ytdVal - cls.bgtYtd;
-                                const clsPctYtd = calcVarPct(clsPair.ytdVal, cls.bgtYtd);
+                                const clsBase = pickTargetScenarioPair(cls, targetScenario);
+                                const clsDiffMonth = cls.actMonth - clsBase.monthVal;
+                                const clsPctMonth = calcVarPct(cls.actMonth, clsBase.monthVal);
+                                const clsDiffYtd = cls.actYtd - clsBase.ytdVal;
+                                const clsPctYtd = calcVarPct(cls.actYtd, clsBase.ytdVal);
 
                                 return (
                                   <tr
@@ -555,10 +536,10 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                       </div>
                                     </td>
                                     <td className="py-1.5 px-3 text-right tabular-nums text-[#68756E]">
-                                      {formatMoney(cls.bgtMonth, unit)}
+                                      {formatMoney(clsBase.monthVal, unit)}
                                     </td>
                                     <td className="py-1.5 px-3 text-right tabular-nums text-[#374740]">
-                                      {formatMoney(clsPair.monthVal, unit)}
+                                      {formatMoney(cls.actMonth, unit)}
                                     </td>
                                     <td
                                       className={`py-1.5 px-3 text-right tabular-nums ${
@@ -573,17 +554,17 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                           {clsPctMonth !== null ? `${clsPctMonth.toFixed(0)}%` : '—'}
                                         </span>
                                         <OpexStatusDot
-                                          compareVal={clsPair.monthVal}
-                                          orcVal={cls.bgtMonth}
+                                          realVal={cls.actMonth}
+                                          baseVal={clsBase.monthVal}
                                         />
                                       </div>
                                     </td>
 
                                     <td className="py-1.5 px-3 text-right tabular-nums text-[#68756E] border-l border-[#E6EBE4]">
-                                      {formatMoney(cls.bgtYtd, unit)}
+                                      {formatMoney(clsBase.ytdVal, unit)}
                                     </td>
                                     <td className="py-1.5 px-3 text-right tabular-nums text-[#374740]">
-                                      {formatMoney(clsPair.ytdVal, unit)}
+                                      {formatMoney(cls.actYtd, unit)}
                                     </td>
                                     <td
                                       className={`py-1.5 px-3 text-right tabular-nums ${
@@ -598,8 +579,8 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                           {clsPctYtd !== null ? `${clsPctYtd.toFixed(0)}%` : '—'}
                                         </span>
                                         <OpexStatusDot
-                                          compareVal={clsPair.ytdVal}
-                                          orcVal={cls.bgtYtd}
+                                          realVal={cls.actYtd}
+                                          baseVal={clsBase.ytdVal}
                                         />
                                       </div>
                                     </td>
@@ -618,8 +599,8 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
           <tfoot>
             <tr className="bg-[#1E3A32] text-white font-extrabold tabular-nums text-xs">
               <td className="py-2.5 px-3">Total</td>
-              <td className="py-2.5 px-3 text-right">{formatMoney(totals.bgtMonth, unit)}</td>
-              <td className="py-2.5 px-3 text-right">{formatMoney(totals.compareMonth, unit)}</td>
+              <td className="py-2.5 px-3 text-right">{formatMoney(totals.baseMonth, unit)}</td>
+              <td className="py-2.5 px-3 text-right">{formatMoney(totals.realMonth, unit)}</td>
               <td
                 className={`py-2.5 px-3 text-right bg-[#27493F] ${
                   totalVarMonth <= 0 ? 'text-emerald-300' : 'text-rose-300'
@@ -630,14 +611,14 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
               <td className="py-2.5 px-3 text-right bg-[#27493F]">
                 <div className="inline-flex items-center justify-end gap-1.5">
                   <span>{totalVarMonthPct !== null ? `${totalVarMonthPct.toFixed(0)}%` : '—'}</span>
-                  <OpexStatusDot compareVal={totals.compareMonth} orcVal={totals.bgtMonth} />
+                  <OpexStatusDot realVal={totals.realMonth} baseVal={totals.baseMonth} />
                 </div>
               </td>
 
               <td className="py-2.5 px-3 text-right border-l border-white/15">
-                {formatMoney(totals.bgtYtd, unit)}
+                {formatMoney(totals.baseYtd, unit)}
               </td>
-              <td className="py-2.5 px-3 text-right">{formatMoney(totals.compareYtd, unit)}</td>
+              <td className="py-2.5 px-3 text-right">{formatMoney(totals.realYtd, unit)}</td>
               <td
                 className={`py-2.5 px-3 text-right bg-[#27493F] ${
                   totalVarYtd <= 0 ? 'text-emerald-300' : 'text-rose-300'
@@ -648,7 +629,7 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
               <td className="py-2.5 px-3 text-right bg-[#27493F]">
                 <div className="inline-flex items-center justify-end gap-1.5">
                   <span>{totalVarYtdPct !== null ? `${totalVarYtdPct.toFixed(0)}%` : '—'}</span>
-                  <OpexStatusDot compareVal={totals.compareYtd} orcVal={totals.bgtYtd} />
+                  <OpexStatusDot realVal={totals.realYtd} baseVal={totals.baseYtd} />
                 </div>
               </td>
             </tr>
