@@ -9,6 +9,26 @@ export function previousReportPeriod(period: string): string {
   return month === 1 ? `${year - 1}/12` : `${year}/${month - 1}`;
 }
 
+const EDITABLE_PERIODS_BY_COMPANY: Record<string, readonly string[]> = {
+  nio: [EDITABLE_JUSTIFICATION_PERIOD],
+  vtal: ['2026/10', EDITABLE_JUSTIFICATION_PERIOD],
+  tecto: ['2026/10', EDITABLE_JUSTIFICATION_PERIOD],
+};
+
+export function getEditableJustificationPeriods(companyId?: string | null): readonly string[] {
+  const key = String(companyId || 'nio').trim().toLowerCase();
+  return EDITABLE_PERIODS_BY_COMPANY[key] || [EDITABLE_JUSTIFICATION_PERIOD];
+}
+
+export function isPeriodEditableForCompany(period: string, companyId?: string | null): boolean {
+  const normalized = String(period || '').trim();
+  return getEditableJustificationPeriods(companyId).includes(normalized);
+}
+
+export function formatEditablePeriodsLabel(companyId?: string | null): string {
+  return getEditableJustificationPeriods(companyId).join(' e ');
+}
+
 // Marco permanente: novos ciclos não herdam textos nem impactos de outro mês.
 export function requiresExactJustifications(period: string): boolean {
   const [year, month] = period.split('/').map(Number);

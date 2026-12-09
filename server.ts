@@ -1,5 +1,11 @@
 import express, { Request, Response } from 'express';
-import { EDITABLE_JUSTIFICATION_PERIOD, requiresExactJustifications, exactPeriodJustifications } from './src/utils/reportingPeriod';
+import {
+  EDITABLE_JUSTIFICATION_PERIOD,
+  requiresExactJustifications,
+  exactPeriodJustifications,
+  isPeriodEditableForCompany,
+  formatEditablePeriodsLabel,
+} from './src/utils/reportingPeriod';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1132,10 +1138,11 @@ app.post('/api/gcp/justifications/save-row', async (req: Request, res: Response)
     if (!row || !row.id || !justifications || !period) {
       return res.status(400).json({ success: false, message: 'Linha, mês e justificativas são obrigatórios.' });
     }
-    if (period !== EDITABLE_JUSTIFICATION_PERIOD) {
+    const cleanCompany = safeObjectSegment(companyId, 'nio');
+    if (!isPeriodEditableForCompany(period, cleanCompany)) {
       return res.status(403).json({
         success: false,
-        message: `O período ${period} está bloqueado para edição. Apenas ${EDITABLE_JUSTIFICATION_PERIOD} está liberado.`,
+        message: `O período ${period} está bloqueado para edição. Edição liberada apenas para ${formatEditablePeriodsLabel(cleanCompany)}.`,
       });
     }
 
@@ -1145,7 +1152,6 @@ app.post('/api/gcp/justifications/save-row', async (req: Request, res: Response)
       bodyVisitorId: body.visitorId,
     });
 
-    const cleanCompany = safeObjectSegment(companyId, 'nio');
     const bucketName = sharedJustificationsBucket();
     const objectPath = buildRowStoragePath(cleanCompany, row);
     const updatedAt = new Date().toISOString();

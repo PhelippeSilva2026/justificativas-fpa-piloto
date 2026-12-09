@@ -1,5 +1,5 @@
 import React from 'react';
-import { EDITABLE_JUSTIFICATION_PERIOD, AVAILABLE_REPORT_PERIODS } from '../utils/reportingPeriod';
+import { AVAILABLE_REPORT_PERIODS, isPeriodEditableForCompany } from '../utils/reportingPeriod';
 import { CompanyLogo } from './CompanyLogo';
 import { FileSpreadsheet, Presentation, Layers, ArrowLeft, Loader2, Eye, Pencil, ChevronDown, Clock } from 'lucide-react';
 import { DREWorkbook, CompanyId } from '../types';
@@ -173,16 +173,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={() => setPeriodMenuOpen((open) => !open)}
               className={`min-w-[92px] bg-black/40 font-bold text-xs px-2.5 py-1 rounded-lg border border-white/30 cursor-pointer inline-flex items-center justify-between gap-2 ${accentColorText}`}
-              title={selectedPeriod === EDITABLE_JUSTIFICATION_PERIOD ? 'Período liberado para edição' : 'Período disponível somente para consulta'}
+              title={isPeriodEditableForCompany(selectedPeriod, currentCompany) ? 'Período liberado para edição' : 'Período disponível somente para consulta'}
             >
               <span>{selectedPeriod}</span>
-              {selectedPeriod === EDITABLE_JUSTIFICATION_PERIOD ? <Pencil className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+              {isPeriodEditableForCompany(selectedPeriod, currentCompany) ? <Pencil className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
               <ChevronDown className="w-3 h-3 text-white/60" />
             </button>
             {periodMenuOpen && (
               <div className="absolute top-full left-0 mt-1 z-50 min-w-[112px] rounded-xl border border-white/20 bg-[#173F2B] p-1 shadow-xl">
                 {availablePeriods.map((p) => {
-                  const editable = p === EDITABLE_JUSTIFICATION_PERIOD;
+                  const editable = isPeriodEditableForCompany(p, currentCompany);
                   return (
                     <button
                       key={p}

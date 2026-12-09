@@ -4,7 +4,14 @@
  */
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { EDITABLE_JUSTIFICATION_PERIOD, AVAILABLE_REPORT_PERIODS, JUSTIFICATIONS_CACHE_VERSION, previousReportPeriod } from './utils/reportingPeriod';
+import {
+  EDITABLE_JUSTIFICATION_PERIOD,
+  AVAILABLE_REPORT_PERIODS,
+  JUSTIFICATIONS_CACHE_VERSION,
+  previousReportPeriod,
+  isPeriodEditableForCompany,
+  formatEditablePeriodsLabel,
+} from './utils/reportingPeriod';
 import { DRERow, DREWorkbook, RowJustifications, CompanyId } from './types';
 import { exportToPowerPoint } from './utils/pptxExport';
 import { calculateDREFromRaw, convertGcpRowsToWorkbook } from './utils/gcpConnector';
@@ -727,8 +734,11 @@ export default function App() {
   };
 
   const handleUpdateJustifications = (updated: RowJustifications) => {
-    if (selectedPeriod !== EDITABLE_JUSTIFICATION_PERIOD) {
-      showToast(`O período ${selectedPeriod} está disponível somente para consulta. Apenas ${EDITABLE_JUSTIFICATION_PERIOD} está liberado para edição.`, 'error');
+    if (!isPeriodEditableForCompany(selectedPeriod, activeCompany)) {
+      showToast(
+        `O período ${selectedPeriod} está disponível somente para consulta. Edição liberada apenas para ${formatEditablePeriodsLabel(activeCompany)}.`,
+        'error'
+      );
       return;
     }
     if (!selectedRow) return;
@@ -832,7 +842,7 @@ export default function App() {
 
   // Funções de manipulação de impactos
   const handleAddImpact = (type: 'mom' | 'vsOrcado' | 'ytd') => {
-    if (selectedPeriod !== EDITABLE_JUSTIFICATION_PERIOD) return;
+    if (!isPeriodEditableForCompany(selectedPeriod, activeCompany)) return;
     if (!selectedRow) return;
     const key = type === 'mom' ? 'momImpacts' : type === 'vsOrcado' ? 'vsOrcadoImpacts' : 'ytdImpacts';
     const currentList = currentJustifications[key] || [];
@@ -865,7 +875,7 @@ export default function App() {
     field: 'name' | 'value' | 'justification',
     val: string | number
   ) => {
-    if (selectedPeriod !== EDITABLE_JUSTIFICATION_PERIOD) return;
+    if (!isPeriodEditableForCompany(selectedPeriod, activeCompany)) return;
     if (!selectedRow) return;
     const key = type === 'mom' ? 'momImpacts' : type === 'vsOrcado' ? 'vsOrcadoImpacts' : 'ytdImpacts';
     const currentList = currentJustifications[key] || [];
@@ -883,7 +893,7 @@ export default function App() {
   };
 
   const handleRemoveImpact = (type: 'mom' | 'vsOrcado' | 'ytd', id: string) => {
-    if (selectedPeriod !== EDITABLE_JUSTIFICATION_PERIOD) return;
+    if (!isPeriodEditableForCompany(selectedPeriod, activeCompany)) return;
     if (!selectedRow) return;
     const key = type === 'mom' ? 'momImpacts' : type === 'vsOrcado' ? 'vsOrcadoImpacts' : 'ytdImpacts';
     const currentList = currentJustifications[key] || [];
@@ -895,7 +905,7 @@ export default function App() {
 
   // Auto-conciliar impactos pendentes
   const handleAutoReconcileAll = () => {
-    if (selectedPeriod !== EDITABLE_JUSTIFICATION_PERIOD) return;
+    if (!isPeriodEditableForCompany(selectedPeriod, activeCompany)) return;
     if (!selectedRow) return;
 
     // 1. MoM
@@ -1108,7 +1118,7 @@ export default function App() {
   }
 
   const company = currentCompanyConfig || COMPANIES.nio;
-  const isJustificationReadOnly = selectedPeriod !== EDITABLE_JUSTIFICATION_PERIOD;
+  const isJustificationReadOnly = !isPeriodEditableForCompany(selectedPeriod, activeCompany);
 
   return (
     <div className={`min-h-screen flex flex-col font-sans ${activeCompany === 'nio' ? 'bg-[#F6F2EE] text-[#192B1C]' : 'bg-[#F3F3F3] text-[#252525]'}`}>
