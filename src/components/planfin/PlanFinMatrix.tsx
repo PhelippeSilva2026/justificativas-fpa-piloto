@@ -1,5 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { PlanFinFilterState, PlanFinPacoteRow } from '../../types/planFin';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MessageSquareText } from 'lucide-react';
+import {
+  PlanFinFilterState,
+  PlanFinJustificationBucket,
+  PlanFinJustificationItem,
+  PlanFinJustificationsPayload,
+  PlanFinPacoteRow,
+} from '../../types/planFin';
 import { formatAnomesSelectionLabel, parseAnomesMonthNums } from '../../utils/anomesRange';
 import {
   PLAN_FIN_TARGET_SCENARIOS,
@@ -7,12 +14,17 @@ import {
   pickTargetScenarioPair,
   TARGET_SCENARIO_BY_KEY,
 } from './planFinScenarios';
+import {
+  ActiveJustificationHover,
+  PlanFinJustificationPopover,
+} from './PlanFinJustificationPopover';
 
 interface PlanFinMatrixProps {
   packages: PlanFinPacoteRow[];
   refMonth: number;
   filters: PlanFinFilterState;
   targetScenario: PlanFinTargetScenarioKey;
+  justifications?: PlanFinJustificationsPayload | null;
   onChangeTargetScenario: (scenario: PlanFinTargetScenarioKey) => void;
   onSelectFilter: (patch: Partial<PlanFinFilterState>) => void;
 }
@@ -46,6 +58,37 @@ const MONTH_SHORT_PT = [
   'Nov',
   'Dez',
 ];
+
+function normJustKey(value: unknown): string {
+  return String(value || '').trim().toLowerCase();
+}
+
+function sortJustItems(items: PlanFinJustificationItem[]): PlanFinJustificationItem[] {
+  return [...items].sort((a, b) => {
+    const absDiff = Math.abs(b.opexValue) - Math.abs(a.opexValue);
+    if (Math.abs(absDiff) > 0.01) return absDiff;
+    const aHas = a.justification.length > 0 ? 1 : 0;
+    const bHas = b.justification.length > 0 ? 1 : 0;
+    if (bHas !== aHas) return bHas - aHas;
+    return a.name.localeCompare(b.name, 'pt-BR');
+  });
+}
+
+function mergeJustificationBuckets(
+  buckets: Array<PlanFinJustificationBucket | undefined>
+): PlanFinJustificationBucket {
+  const monthItems: PlanFinJustificationItem[] = [];
+  const ytdItems: PlanFinJustificationItem[] = [];
+  for (const b of buckets) {
+    if (!b) continue;
+    monthItems.push(...b.monthItems);
+    ytdItems.push(...b.ytdItems);
+  }
+  return {
+    monthItems: sortJustItems(monthItems),
+    ytdItems: sortJustItems(ytdItems),
+  };
+}
 
 function formatMoney(value: number, unit: 'mm' | 'brl'): string {
   const safe = Number.isFinite(value) ? value : 0;
@@ -115,12 +158,15 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
   refMonth,
   filters,
   targetScenario,
+  justifications,
   onChangeTargetScenario,
   onSelectFilter,
 }) => {
   const [unit, setUnit] = useState<'mm' | 'brl'>('mm');
   const [expandedPkgKeys, setExpandedPkgKeys] = useState<Record<string, boolean>>({});
   const [expandedSubKeys, setExpandedSubKeys] = useState<Record<string, boolean>>({});
+  const [activeHover, setActiveHover] = useState<ActiveJustificationHover | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
 
   // Por padrão, abre os pacotes (Nível 3 -> Nível 4) igual à visão executiva
   useEffect(() => {
@@ -133,6 +179,33 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
       return initial;
     });
   }, [packages]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveHover(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const cancelCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleCloseHover = useCallback(() => {
+    cancelCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setActiveHover(null);
+    }, 150);
+  }, [cancelCloseTimer]);
 
   const monthIdx = Math.max(0, Math.min(11, refMonth - 1));
   const monthFullUpper = (MONTH_FULL_NAMES_PT[monthIdx] || 'Outubro').toUpperCase();
@@ -150,9 +223,80 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
       : selectedNums.length > 1
         ? formatAnomesSelectionLabel(filters.anomes)
         : `${monthShort}/26`;
+  const ytdPeriodLabel = `${monthShort}/26`;
   const unitSuffix = unit === 'mm' ? 'R$MM' : 'R$';
 
   const baseShortHeader = TARGET_SCENARIO_BY_KEY[targetScenario].shortHeader;
+
+  const getClassifBucket = useCallback(
+    (pacote: string, subPacote: string, classificacao: string): PlanFinJustificationBucket | undefined => {
+      if (!justifications) return undefined;
+      return justifications.byClassif[
+        `${normJustKey(pacote)}::${normJustKey(subPacote)}::${normJustKey(classificacao)}`
+      ];
+    },
+    [justifications]
+  );
+
+  const getSubBucket = useCallback(
+    (pacote: string, subPacote: string): PlanFinJustificationBucket | undefined => {
+      if (!justifications) return undefined;
+      return justifications.bySubPacote[`${normJustKey(pacote)}::${normJustKey(subPacote)}`];
+    },
+    [justifications]
+  );
+
+  const getPkgBucket = useCallback(
+    (pkg: PlanFinPacoteRow): PlanFinJustificationBucket | undefined => {
+      if (!justifications) return undefined;
+      if (filters.subPacote !== 'ALL' && pkg.subPackages.length > 0) {
+        return mergeJustificationBuckets(
+          pkg.subPackages.map((sub) => getSubBucket(pkg.pacote, sub.subPacote))
+        );
+      }
+      return justifications.byPacote[normJustKey(pkg.pacote)];
+    },
+    [justifications, filters.subPacote, getSubBucket]
+  );
+
+  const totalBucket = useMemo(
+    () => mergeJustificationBuckets(packages.map((pkg) => getPkgBucket(pkg))),
+    [packages, getPkgBucket]
+  );
+
+  const openJustificationHover = useCallback(
+    (
+      e: React.MouseEvent<HTMLElement>,
+      params: {
+        levelLabel: string;
+        rowTitle: string;
+        mode: 'month' | 'ytd';
+        bucket?: PlanFinJustificationBucket;
+      }
+    ) => {
+      if (!justifications) return;
+      cancelCloseTimer();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const items =
+        params.mode === 'ytd'
+          ? params.bucket?.ytdItems || []
+          : params.bucket?.monthItems || [];
+      setActiveHover({
+        levelLabel: params.levelLabel,
+        rowTitle: params.rowTitle,
+        mode: params.mode,
+        periodLabel: params.mode === 'ytd' ? ytdPeriodLabel : periodRefLabel,
+        items,
+        anchorRect: {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+        },
+      });
+    },
+    [justifications, cancelCloseTimer, ytdPeriodLabel, periodRefLabel]
+  );
 
   const totals = useMemo(() => {
     return packages.reduce(
@@ -326,6 +470,9 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                 const pkgPctMonth = calcVarPct(pkg.actMonth, pkgBase.monthVal);
                 const pkgDiffYtd = pkg.actYtd - pkgBase.ytdVal;
                 const pkgPctYtd = calcVarPct(pkg.actYtd, pkgBase.ytdVal);
+                const pkgBucket = getPkgBucket(pkg);
+                const pkgHasMonthJust = (pkgBucket?.monthItems.length || 0) > 0;
+                const pkgHasYtdJust = (pkgBucket?.ytdItems.length || 0) > 0;
 
                 return (
                   <React.Fragment key={pkg.key}>
@@ -371,13 +518,42 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                         {formatMoney(pkg.actMonth, unit)}
                       </td>
                       <td
+                        onMouseEnter={(e) =>
+                          openJustificationHover(e, {
+                            levelLabel: 'Pacote (N3)',
+                            rowTitle: pkg.pacote,
+                            mode: 'month',
+                            bucket: pkgBucket,
+                          })
+                        }
+                        onMouseLeave={scheduleCloseHover}
                         className={`py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70 ${
                           pkgDiffMonth <= 0 ? 'text-emerald-700' : 'text-rose-700'
-                        }`}
+                        } ${pkgHasMonthJust ? 'hover:bg-[#DCE8E1]' : ''}`}
                       >
-                        {formatMoney(pkgDiffMonth, unit)}
+                        <span
+                          className={`inline-flex items-center justify-end gap-1 ${
+                            pkgHasMonthJust
+                              ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                              : ''
+                          }`}
+                        >
+                          {pkgHasMonthJust && <MessageSquareText className="w-3 h-3 opacity-60 shrink-0" />}
+                          <span>{formatMoney(pkgDiffMonth, unit)}</span>
+                        </span>
                       </td>
-                      <td className="py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70">
+                      <td
+                        onMouseEnter={(e) =>
+                          openJustificationHover(e, {
+                            levelLabel: 'Pacote (N3)',
+                            rowTitle: pkg.pacote,
+                            mode: 'month',
+                            bucket: pkgBucket,
+                          })
+                        }
+                        onMouseLeave={scheduleCloseHover}
+                        className="py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70"
+                      >
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <span className="text-[#1E3A32]">
                             {pkgPctMonth !== null ? `${pkgPctMonth.toFixed(0)}%` : '—'}
@@ -393,13 +569,42 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                         {formatMoney(pkg.actYtd, unit)}
                       </td>
                       <td
+                        onMouseEnter={(e) =>
+                          openJustificationHover(e, {
+                            levelLabel: 'Pacote (N3)',
+                            rowTitle: pkg.pacote,
+                            mode: 'ytd',
+                            bucket: pkgBucket,
+                          })
+                        }
+                        onMouseLeave={scheduleCloseHover}
                         className={`py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70 ${
                           pkgDiffYtd <= 0 ? 'text-emerald-700' : 'text-rose-700'
-                        }`}
+                        } ${pkgHasYtdJust ? 'hover:bg-[#DCE8E1]' : ''}`}
                       >
-                        {formatMoney(pkgDiffYtd, unit)}
+                        <span
+                          className={`inline-flex items-center justify-end gap-1 ${
+                            pkgHasYtdJust
+                              ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                              : ''
+                          }`}
+                        >
+                          {pkgHasYtdJust && <MessageSquareText className="w-3 h-3 opacity-60 shrink-0" />}
+                          <span>{formatMoney(pkgDiffYtd, unit)}</span>
+                        </span>
                       </td>
-                      <td className="py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70">
+                      <td
+                        onMouseEnter={(e) =>
+                          openJustificationHover(e, {
+                            levelLabel: 'Pacote (N3)',
+                            rowTitle: pkg.pacote,
+                            mode: 'ytd',
+                            bucket: pkgBucket,
+                          })
+                        }
+                        onMouseLeave={scheduleCloseHover}
+                        className="py-2 px-3 text-right tabular-nums bg-[#EAEFEA]/70"
+                      >
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <span className="text-[#1E3A32]">
                             {pkgPctYtd !== null ? `${pkgPctYtd.toFixed(0)}%` : '—'}
@@ -419,6 +624,9 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                         const subPctMonth = calcVarPct(sub.actMonth, subBase.monthVal);
                         const subDiffYtd = sub.actYtd - subBase.ytdVal;
                         const subPctYtd = calcVarPct(sub.actYtd, subBase.ytdVal);
+                        const subBucket = getSubBucket(pkg.pacote, sub.subPacote);
+                        const subHasMonthJust = (subBucket?.monthItems.length || 0) > 0;
+                        const subHasYtdJust = (subBucket?.ytdItems.length || 0) > 0;
 
                         return (
                           <React.Fragment key={sub.key}>
@@ -466,13 +674,44 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                 {formatMoney(sub.actMonth, unit)}
                               </td>
                               <td
+                                onMouseEnter={(e) =>
+                                  openJustificationHover(e, {
+                                    levelLabel: 'Sub Pacote (N4)',
+                                    rowTitle: sub.subPacote,
+                                    mode: 'month',
+                                    bucket: subBucket,
+                                  })
+                                }
+                                onMouseLeave={scheduleCloseHover}
                                 className={`py-1.5 px-3 text-right tabular-nums font-medium bg-[#F4F6F4]/80 ${
                                   subDiffMonth <= 0 ? 'text-emerald-700' : 'text-rose-700'
-                                }`}
+                                } ${subHasMonthJust ? 'hover:bg-[#E4EFE9]' : ''}`}
                               >
-                                {formatMoney(subDiffMonth, unit)}
+                                <span
+                                  className={`inline-flex items-center justify-end gap-1 ${
+                                    subHasMonthJust
+                                      ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                                      : ''
+                                  }`}
+                                >
+                                  {subHasMonthJust && (
+                                    <MessageSquareText className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                                  )}
+                                  <span>{formatMoney(subDiffMonth, unit)}</span>
+                                </span>
                               </td>
-                              <td className="py-1.5 px-3 text-right tabular-nums bg-[#F4F6F4]/80">
+                              <td
+                                onMouseEnter={(e) =>
+                                  openJustificationHover(e, {
+                                    levelLabel: 'Sub Pacote (N4)',
+                                    rowTitle: sub.subPacote,
+                                    mode: 'month',
+                                    bucket: subBucket,
+                                  })
+                                }
+                                onMouseLeave={scheduleCloseHover}
+                                className="py-1.5 px-3 text-right tabular-nums bg-[#F4F6F4]/80"
+                              >
                                 <div className="inline-flex items-center justify-end gap-1.5">
                                   <span className="text-[#52605A]">
                                     {subPctMonth !== null ? `${subPctMonth.toFixed(0)}%` : '—'}
@@ -491,13 +730,44 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                 {formatMoney(sub.actYtd, unit)}
                               </td>
                               <td
+                                onMouseEnter={(e) =>
+                                  openJustificationHover(e, {
+                                    levelLabel: 'Sub Pacote (N4)',
+                                    rowTitle: sub.subPacote,
+                                    mode: 'ytd',
+                                    bucket: subBucket,
+                                  })
+                                }
+                                onMouseLeave={scheduleCloseHover}
                                 className={`py-1.5 px-3 text-right tabular-nums font-medium bg-[#F4F6F4]/80 ${
                                   subDiffYtd <= 0 ? 'text-emerald-700' : 'text-rose-700'
-                                }`}
+                                } ${subHasYtdJust ? 'hover:bg-[#E4EFE9]' : ''}`}
                               >
-                                {formatMoney(subDiffYtd, unit)}
+                                <span
+                                  className={`inline-flex items-center justify-end gap-1 ${
+                                    subHasYtdJust
+                                      ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                                      : ''
+                                  }`}
+                                >
+                                  {subHasYtdJust && (
+                                    <MessageSquareText className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                                  )}
+                                  <span>{formatMoney(subDiffYtd, unit)}</span>
+                                </span>
                               </td>
-                              <td className="py-1.5 px-3 text-right tabular-nums bg-[#F4F6F4]/80">
+                              <td
+                                onMouseEnter={(e) =>
+                                  openJustificationHover(e, {
+                                    levelLabel: 'Sub Pacote (N4)',
+                                    rowTitle: sub.subPacote,
+                                    mode: 'ytd',
+                                    bucket: subBucket,
+                                  })
+                                }
+                                onMouseLeave={scheduleCloseHover}
+                                className="py-1.5 px-3 text-right tabular-nums bg-[#F4F6F4]/80"
+                              >
                                 <div className="inline-flex items-center justify-end gap-1.5">
                                   <span className="text-[#52605A]">
                                     {subPctYtd !== null ? `${subPctYtd.toFixed(0)}%` : '—'}
@@ -518,6 +788,13 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                 const clsPctMonth = calcVarPct(cls.actMonth, clsBase.monthVal);
                                 const clsDiffYtd = cls.actYtd - clsBase.ytdVal;
                                 const clsPctYtd = calcVarPct(cls.actYtd, clsBase.ytdVal);
+                                const clsBucket = getClassifBucket(
+                                  pkg.pacote,
+                                  sub.subPacote,
+                                  cls.classificacao
+                                );
+                                const clsHasMonthJust = (clsBucket?.monthItems.length || 0) > 0;
+                                const clsHasYtdJust = (clsBucket?.ytdItems.length || 0) > 0;
 
                                 return (
                                   <tr
@@ -542,13 +819,46 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                       {formatMoney(cls.actMonth, unit)}
                                     </td>
                                     <td
+                                      onMouseEnter={(e) =>
+                                        openJustificationHover(e, {
+                                          levelLabel: 'Classificação FP&A',
+                                          rowTitle: cls.classificacao,
+                                          mode: 'month',
+                                          bucket: clsBucket,
+                                        })
+                                      }
+                                      onMouseLeave={scheduleCloseHover}
                                       className={`py-1.5 px-3 text-right tabular-nums ${
                                         clsDiffMonth <= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                      } ${clsHasMonthJust ? 'hover:bg-[#E4EFE9] cursor-help' : ''}`}
+                                    >
+                                      <span
+                                        className={`inline-flex items-center justify-end gap-1 ${
+                                          clsHasMonthJust
+                                            ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                                            : ''
+                                        }`}
+                                      >
+                                        {clsHasMonthJust && (
+                                          <MessageSquareText className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                                        )}
+                                        <span>{formatMoney(clsDiffMonth, unit)}</span>
+                                      </span>
+                                    </td>
+                                    <td
+                                      onMouseEnter={(e) =>
+                                        openJustificationHover(e, {
+                                          levelLabel: 'Classificação FP&A',
+                                          rowTitle: cls.classificacao,
+                                          mode: 'month',
+                                          bucket: clsBucket,
+                                        })
+                                      }
+                                      onMouseLeave={scheduleCloseHover}
+                                      className={`py-1.5 px-3 text-right tabular-nums ${
+                                        clsHasMonthJust ? 'cursor-help' : ''
                                       }`}
                                     >
-                                      {formatMoney(clsDiffMonth, unit)}
-                                    </td>
-                                    <td className="py-1.5 px-3 text-right tabular-nums">
                                       <div className="inline-flex items-center justify-end gap-1.5">
                                         <span className="text-[#68756E]">
                                           {clsPctMonth !== null ? `${clsPctMonth.toFixed(0)}%` : '—'}
@@ -567,13 +877,46 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
                                       {formatMoney(cls.actYtd, unit)}
                                     </td>
                                     <td
+                                      onMouseEnter={(e) =>
+                                        openJustificationHover(e, {
+                                          levelLabel: 'Classificação FP&A',
+                                          rowTitle: cls.classificacao,
+                                          mode: 'ytd',
+                                          bucket: clsBucket,
+                                        })
+                                      }
+                                      onMouseLeave={scheduleCloseHover}
                                       className={`py-1.5 px-3 text-right tabular-nums ${
                                         clsDiffYtd <= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                      } ${clsHasYtdJust ? 'hover:bg-[#E4EFE9] cursor-help' : ''}`}
+                                    >
+                                      <span
+                                        className={`inline-flex items-center justify-end gap-1 ${
+                                          clsHasYtdJust
+                                            ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                                            : ''
+                                        }`}
+                                      >
+                                        {clsHasYtdJust && (
+                                          <MessageSquareText className="w-2.5 h-2.5 opacity-60 shrink-0" />
+                                        )}
+                                        <span>{formatMoney(clsDiffYtd, unit)}</span>
+                                      </span>
+                                    </td>
+                                    <td
+                                      onMouseEnter={(e) =>
+                                        openJustificationHover(e, {
+                                          levelLabel: 'Classificação FP&A',
+                                          rowTitle: cls.classificacao,
+                                          mode: 'ytd',
+                                          bucket: clsBucket,
+                                        })
+                                      }
+                                      onMouseLeave={scheduleCloseHover}
+                                      className={`py-1.5 px-3 text-right tabular-nums ${
+                                        clsHasYtdJust ? 'cursor-help' : ''
                                       }`}
                                     >
-                                      {formatMoney(clsDiffYtd, unit)}
-                                    </td>
-                                    <td className="py-1.5 px-3 text-right tabular-nums">
                                       <div className="inline-flex items-center justify-end gap-1.5">
                                         <span className="text-[#68756E]">
                                           {clsPctYtd !== null ? `${clsPctYtd.toFixed(0)}%` : '—'}
@@ -602,13 +945,41 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
               <td className="py-2.5 px-3 text-right">{formatMoney(totals.baseMonth, unit)}</td>
               <td className="py-2.5 px-3 text-right">{formatMoney(totals.realMonth, unit)}</td>
               <td
+                onMouseEnter={(e) =>
+                  openJustificationHover(e, {
+                    levelLabel: 'Total OPEX · V.tal',
+                    rowTitle: 'Consolidado OPEX',
+                    mode: 'month',
+                    bucket: totalBucket,
+                  })
+                }
+                onMouseLeave={scheduleCloseHover}
                 className={`py-2.5 px-3 text-right bg-[#27493F] ${
                   totalVarMonth <= 0 ? 'text-emerald-300' : 'text-rose-300'
-                }`}
+                } ${totalBucket.monthItems.length > 0 ? 'cursor-help hover:bg-[#2E574B]' : ''}`}
               >
-                {formatMoney(totalVarMonth, unit)}
+                <span
+                  className={
+                    totalBucket.monthItems.length > 0
+                      ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                      : ''
+                  }
+                >
+                  {formatMoney(totalVarMonth, unit)}
+                </span>
               </td>
-              <td className="py-2.5 px-3 text-right bg-[#27493F]">
+              <td
+                onMouseEnter={(e) =>
+                  openJustificationHover(e, {
+                    levelLabel: 'Total OPEX · V.tal',
+                    rowTitle: 'Consolidado OPEX',
+                    mode: 'month',
+                    bucket: totalBucket,
+                  })
+                }
+                onMouseLeave={scheduleCloseHover}
+                className="py-2.5 px-3 text-right bg-[#27493F]"
+              >
                 <div className="inline-flex items-center justify-end gap-1.5">
                   <span>{totalVarMonthPct !== null ? `${totalVarMonthPct.toFixed(0)}%` : '—'}</span>
                   <OpexStatusDot realVal={totals.realMonth} baseVal={totals.baseMonth} />
@@ -620,13 +991,41 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
               </td>
               <td className="py-2.5 px-3 text-right">{formatMoney(totals.realYtd, unit)}</td>
               <td
+                onMouseEnter={(e) =>
+                  openJustificationHover(e, {
+                    levelLabel: 'Total OPEX · V.tal',
+                    rowTitle: 'Consolidado OPEX',
+                    mode: 'ytd',
+                    bucket: totalBucket,
+                  })
+                }
+                onMouseLeave={scheduleCloseHover}
                 className={`py-2.5 px-3 text-right bg-[#27493F] ${
                   totalVarYtd <= 0 ? 'text-emerald-300' : 'text-rose-300'
-                }`}
+                } ${totalBucket.ytdItems.length > 0 ? 'cursor-help hover:bg-[#2E574B]' : ''}`}
               >
-                {formatMoney(totalVarYtd, unit)}
+                <span
+                  className={
+                    totalBucket.ytdItems.length > 0
+                      ? 'underline decoration-dotted decoration-current/60 underline-offset-4'
+                      : ''
+                  }
+                >
+                  {formatMoney(totalVarYtd, unit)}
+                </span>
               </td>
-              <td className="py-2.5 px-3 text-right bg-[#27493F]">
+              <td
+                onMouseEnter={(e) =>
+                  openJustificationHover(e, {
+                    levelLabel: 'Total OPEX · V.tal',
+                    rowTitle: 'Consolidado OPEX',
+                    mode: 'ytd',
+                    bucket: totalBucket,
+                  })
+                }
+                onMouseLeave={scheduleCloseHover}
+                className="py-2.5 px-3 text-right bg-[#27493F]"
+              >
                 <div className="inline-flex items-center justify-end gap-1.5">
                   <span>{totalVarYtdPct !== null ? `${totalVarYtdPct.toFixed(0)}%` : '—'}</span>
                   <OpexStatusDot realVal={totals.realYtd} baseVal={totals.baseYtd} />
@@ -636,6 +1035,15 @@ export const PlanFinMatrix: React.FC<PlanFinMatrixProps> = ({
           </tfoot>
         </table>
       </div>
+
+      {activeHover && (
+        <PlanFinJustificationPopover
+          hover={activeHover}
+          unit={unit}
+          onMouseEnter={cancelCloseTimer}
+          onMouseLeave={scheduleCloseHover}
+        />
+      )}
     </section>
   );
 };

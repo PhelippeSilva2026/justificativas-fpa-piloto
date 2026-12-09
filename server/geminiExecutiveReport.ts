@@ -84,7 +84,8 @@ function fmtRDec(valMn: number): string {
 }
 
 function getGenAIClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const rawKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = rawKey && rawKey !== 'MY_GEMINI_API_KEY' ? rawKey : '';
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,

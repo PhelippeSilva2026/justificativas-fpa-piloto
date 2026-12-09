@@ -96,3 +96,30 @@ export interface PlanFinDashboardData {
   packages: PlanFinPacoteRow[];
   monthlyTrend: PlanFinMonthlyPoint[];
 }
+
+export interface PlanFinJustificationItem {
+  id: string;
+  pacote: string;
+  subPacote: string;
+  classificacao: string;
+  name: string;
+  /** Valor na convenção OPEX (-1 * valor DRE: negativo = abaixo/saving, positivo = acima da base) */
+  opexValue: number;
+  justification: string;
+  period: string;
+}
+
+export interface PlanFinJustificationBucket {
+  monthItems: PlanFinJustificationItem[];
+  ytdItems: PlanFinJustificationItem[];
+}
+
+export interface PlanFinJustificationsPayload {
+  period: string;
+  monthPeriods: string[];
+  ytdPeriod: string;
+  byPacote: Record<string, PlanFinJustificationBucket>;
+  bySubPacote: Record<string, PlanFinJustificationBucket>;
+  byClassif: Record<string, PlanFinJustificationBucket>;
+}
+

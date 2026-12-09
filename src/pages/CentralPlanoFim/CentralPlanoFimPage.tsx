@@ -10,6 +10,7 @@ import {
   PlanFinDashboardData,
   PlanFinFilterOptions,
   PlanFinFilterState,
+  PlanFinJustificationsPayload,
 } from '../../types/planFin';
 import { PlanFinFilterBar } from '../../components/planfin/PlanFinFilterBar';
 import { PlanFinKpiStrip } from '../../components/planfin/PlanFinKpiStrip';
@@ -34,6 +35,7 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
   const [targetScenario, setTargetScenario] = useState<PlanFinTargetScenarioKey>('bgt');
 
   const [dashboard, setDashboard] = useState<PlanFinDashboardData | null>(null);
+  const [justifications, setJustifications] = useState<PlanFinJustificationsPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -108,6 +110,32 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
 
     return () => controller.abort();
   }, [queryString, reloadNonce]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (filters.anomes && filters.anomes !== 'ALL') params.set('anomes', filters.anomes);
+    if (filterOptions?.maxClosedMonth) {
+      params.set('refMonth', String(filterOptions.maxClosedMonth));
+    }
+
+    fetchWithAutoCredSync(`/api/plan-fin/justifications?${params.toString()}`, {
+      signal: controller.signal,
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success && json.data) {
+          setJustifications(json.data as PlanFinJustificationsPayload);
+        }
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') {
+          console.warn('[Plan Fin Executivo] Falha ao carregar justificativas:', err);
+        }
+      });
+
+    return () => controller.abort();
+  }, [filters.anomes, filterOptions?.maxClosedMonth, reloadNonce]);
 
   const handlePatchFilters = useCallback((patch: Partial<PlanFinFilterState>) => {
     setFilters((prev) => ({ ...prev, ...patch }));
@@ -257,6 +285,7 @@ export const CentralPlanoFimPage: React.FC<CentralPlanoFimPageProps> = ({ onBack
               refMonth={dashboard.refMonth}
               filters={filters}
               targetScenario={targetScenario}
+              justifications={justifications}
               onChangeTargetScenario={setTargetScenario}
               onSelectFilter={handlePatchFilters}
             />

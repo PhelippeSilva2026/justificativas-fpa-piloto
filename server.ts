@@ -55,6 +55,7 @@ import {
   getPlanFinFilterOptions,
   type PlanFinFilterParams,
 } from './server/planFinAnalytics';
+import { buildPlanFinJustifications } from './server/planFinJustifications';
 import {
   exportB2bExcelBuffer,
   getB2bDashboardData,
@@ -1131,7 +1132,7 @@ app.post('/api/gcp/justifications/save-row', async (req: Request, res: Response)
     if (!row || !row.id || !justifications || !period) {
       return res.status(400).json({ success: false, message: 'Linha, mês e justificativas são obrigatórios.' });
     }
-    if (String(period).trim() !== EDITABLE_JUSTIFICATION_PERIOD) {
+    if (period !== EDITABLE_JUSTIFICATION_PERIOD) {
       return res.status(403).json({
         success: false,
         message: `O período ${period} está bloqueado para edição. Apenas ${EDITABLE_JUSTIFICATION_PERIOD} está liberado.`,
@@ -3021,6 +3022,38 @@ app.get('/api/plan-fin/dashboard', async (req: Request, res: Response) => {
     const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
     console.error('[Plan Fin Dashboard] Erro:', error);
     return res.status(500).json({ success: false, message: formatted.message });
+  }
+});
+
+app.get('/api/plan-fin/justifications', async (req: Request, res: Response) => {
+  try {
+    const anomes =
+      typeof req.query.anomes === 'string' && req.query.anomes.trim()
+        ? req.query.anomes.trim()
+        : undefined;
+    const rawRefMonth = Number(req.query.refMonth);
+    const maxClosedMonth =
+      Number.isFinite(rawRefMonth) && rawRefMonth >= 1 && rawRefMonth <= 12
+        ? Math.trunc(rawRefMonth)
+        : 11;
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+
+    const cacheItem = await getCompanyEntriesFast('vtal', forceRefresh);
+    const entries = Object.values(cacheItem.entriesByPath);
+    const data = buildPlanFinJustifications({
+      entries,
+      anomes,
+      maxClosedMonth,
+      resolveEntryForPeriod,
+    });
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    console.error('[Plan Fin Justifications] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error ? error.message : 'Erro ao carregar justificativas de V.tal.',
+    });
   }
 });
 
