@@ -324,7 +324,7 @@ export async function queryBigQueryFast(
   }
 
   const destTable = bigquery.dataset(dest.datasetId, { projectId: dest.projectId }).table(dest.tableId);
-  const CHUNK_SIZE = 10000;
+  const CHUNK_SIZE = 5000;
   const starts: number[] = [];
   for (let start = firstPage.length; start < totalRows; start += CHUNK_SIZE) {
     starts.push(start);
@@ -332,7 +332,7 @@ export async function queryBigQueryFast(
 
   const resultsByChunk: Record<string, unknown>[][] = new Array(starts.length);
   // Evita picos de memória no plano de 512 MB ao baixar razões detalhados grandes.
-  const CONCURRENCY = 4;
+  const CONCURRENCY = 1;
 
   let cursor = 0;
   const workers = Array.from({ length: Math.min(CONCURRENCY, starts.length) }, async () => {

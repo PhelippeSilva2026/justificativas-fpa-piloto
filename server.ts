@@ -1022,6 +1022,17 @@ interface CompanyJustificationsCacheItem {
 const companyJustificationsMemoryCache = new Map<string, CompanyJustificationsCacheItem>();
 const companyJustificationsInFlight = new Map<string, Promise<CompanyJustificationsCacheItem>>();
 const JUSTIFICATIONS_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutos
+const JUSTIFICATIONS_MAX_MEMORY_COMPANIES = 2;
+
+const rememberCompanyCache = (companyId: string, item: CompanyJustificationsCacheItem) => {
+  companyJustificationsMemoryCache.delete(companyId);
+  companyJustificationsMemoryCache.set(companyId, item);
+  while (companyJustificationsMemoryCache.size > JUSTIFICATIONS_MAX_MEMORY_COMPANIES) {
+    const oldestCompany = companyJustificationsMemoryCache.keys().next().value as string | undefined;
+    if (!oldestCompany) break;
+    companyJustificationsMemoryCache.delete(oldestCompany);
+  }
+};
 
 const getCompanyEntriesDiskCachePath = (companyId: string) =>
   path.join(bucketCacheDir, `company_entries_v2_${safeObjectSegment(companyId, 'nio')}.json`);
@@ -1060,7 +1071,7 @@ async function syncCompanyEntriesFromGcs(companyId: string): Promise<CompanyJust
       const entriesByPath: Record<string, Record<string, unknown>> = {};
 
       // Concorrência de 25 para baixar todos os JSONs ~5x mais rápido sem estourar conexões
-      const BATCH_SIZE = 25;
+      const BATCH_SIZE = 6;
       for (let index = 0; index < files.length; index += BATCH_SIZE) {
         await Promise.all(
           files.slice(index, index + BATCH_SIZE).map(async (file) => {
@@ -1081,7 +1092,7 @@ async function syncCompanyEntriesFromGcs(companyId: string): Promise<CompanyJust
         loadedAt: Date.now(),
         entriesByPath,
       };
-      companyJustificationsMemoryCache.set(cleanCompany, cacheItem);
+      rememberCompanyCache(cleanCompany, cacheItem);
       saveCompanyEntriesToDisk(cleanCompany, cacheItem);
       console.log(`[Justificativas Cache] ${cleanCompany.toUpperCase()}: ${Object.keys(entriesByPath).length} arquivos sincronizados.`);
       return cacheItem;
@@ -1100,6 +1111,7 @@ async function getCompanyEntriesFast(companyId: string, forceRefresh = false): P
   if (!forceRefresh) {
     const mem = companyJustificationsMemoryCache.get(cleanCompany);
     if (mem) {
+      rememberCompanyCache(cleanCompany, mem);
       if (Date.now() - mem.loadedAt > JUSTIFICATIONS_CACHE_TTL_MS) {
         syncCompanyEntriesFromGcs(cleanCompany).catch(() => {});
       }
@@ -1108,7 +1120,7 @@ async function getCompanyEntriesFast(companyId: string, forceRefresh = false): P
 
     const disk = loadCompanyEntriesFromDisk(cleanCompany);
     if (disk && Object.keys(disk.entriesByPath).length > 0) {
-      companyJustificationsMemoryCache.set(cleanCompany, disk);
+      rememberCompanyCache(cleanCompany, disk);
       // Atualiza em background para manter sempre fresco
       syncCompanyEntriesFromGcs(cleanCompany).catch(() => {});
       return disk;
@@ -1807,13 +1819,21 @@ app.post('/api/reports/executive-word', async (req: Request, res: Response) => {
   }
 });
 
+let reportExcelExportInFlight = false;
+
 // Exporta o Razão Detalhado ou o Resumo Executivo (Razão Executiva) em Excel (.xlsx) conforme empresa e filtros selecionados
 app.post('/api/reports/export-razao-excel', async (req: Request, res: Response) => {
+  if (reportExcelExportInFlight) {
+    return res.status(429).json({ success: false, message: 'Já existe uma base sendo preparada. Aguarde a conclusão e tente novamente.' });
+  }
+  reportExcelExportInFlight = true;
   try {
     const companyId = String(req.body?.companyId || 'nio').toLowerCase() as ReportCompanyId;
     const diretoria = String(req.body?.diretoria || 'ALL').trim();
     const area = String(req.body?.area || 'ALL').trim();
     const period = String(req.body?.period || '').trim();
+    const requestedPart = Math.max(1, Math.min(2, Number(req.body?.part || 1)));
+    const requestedTotalParts = Number(req.body?.totalParts || 1) === 2 ? 2 : 1;
     const periodMatch = period.match(/^(\d{4})[\/-](\d{1,2})$/);
 
     if (!['nio', 'vtal', 'tecto'].includes(companyId)) {
@@ -1950,6 +1970,22 @@ app.post('/api/reports/export-razao-excel', async (req: Request, res: Response) 
       fileLabel = 'Razao_Detalhada_Tecto';
     }
 
+    const isDetailedExport =
+      (companyId === 'nio' && diretoria !== 'ALL') ||
+      (companyId === 'vtal' && area !== 'ALL') || companyId === 'tecto';
+    const totalParts = isDetailedExport ? requestedTotalParts : 1;
+    const part = totalParts === 2 ? requestedPart : 1;
+    if (totalParts === 2) {
+      params.totalParts = totalParts;
+      params.partIndex = part - 1;
+      query = `SELECT export_rows.* FROM (${query}) AS export_rows WHERE MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(export_rows))), @totalParts) = @partIndex`;
+      if (fallbackQuery) fallbackQuery = `SELECT export_rows.* FROM (${fallbackQuery}) AS export_rows WHERE MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(export_rows))), @totalParts) = @partIndex`;
+      fileLabel += `_Parte_${part}_de_${totalParts}`;
+      sheetName = `${sheetName} P${part}`.slice(0, 31);
+    }
+
+    companyJustificationsMemoryCache.clear();
+
     let rows: Record<string, unknown>[];
     try {
       rows = await queryBigQueryFast(bigquery, query, params);
@@ -1962,6 +1998,7 @@ app.post('/api/reports/export-razao-excel', async (req: Request, res: Response) 
     }
 
     const xlsxBuffer = await buildFastXlsxBuffer(rows, sheetName);
+    rows.length = 0;
     const filename = `${fileLabel}.xlsx`;
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -1973,6 +2010,8 @@ app.post('/api/reports/export-razao-excel', async (req: Request, res: Response) 
       success: false,
       message: error instanceof Error ? error.message : 'Falha ao exportar planilha Excel.',
     });
+  } finally {
+    reportExcelExportInFlight = false;
   }
 });
 
@@ -3446,9 +3485,6 @@ async function startServer() {
 
     setTimeout(() => {
       fetchBigQueryAutoLoadData().catch((err) => console.warn('[Pre-warm BigQuery]', err));
-      (['nio', 'vtal', 'tecto'] as const).forEach((cid) => {
-        getCompanyEntriesFast(cid, false).catch((err) => console.warn(`[Pre-warm GCS ${cid}]`, err));
-      });
     }, 150);
   });
 

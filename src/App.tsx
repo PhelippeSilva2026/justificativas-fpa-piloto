@@ -172,6 +172,8 @@ export default function App() {
   const pendingSaveCallbacksRef = useRef<Record<string, () => Promise<void>>>({});
   const statusHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastIdentityWarningAtRef = useRef<number>(0);
+  const autoLoadInFlightRef = useRef<Promise<void> | null>(null);
+  const autoLoadCompletedRef = useRef(false);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -277,36 +279,16 @@ export default function App() {
 
   // Carregamento automático e 100% conectado com o BigQuery + pré-carregamento de justificativas no boot
   const loadAllFromGcp = async (forceRefresh = false) => {
+    if (!forceRefresh && autoLoadCompletedRef.current) return;
+    if (autoLoadInFlightRef.current) return autoLoadInFlightRef.current;
+
+    const loadPromise = (async () => {
     setIsAutoLoadingGcp(true);
     setGcpLoadError(null);
     try {
       await syncStoredCredentialsIfNeeded();
 
-      // Pré-carrega em paralelo as justificativas históricas para resposta imediata
-      (['nio', 'vtal', 'tecto'] as CompanyId[]).forEach((cid) => {
-        fetch(`/api/gcp/justifications/load-company?companyId=${cid}&period=${encodeURIComponent(selectedPeriod)}${forceRefresh ? '&refresh=1' : ''}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => {
-            if (d?.success && d.allPeriods) {
-              const cleanedAll: Record<string, Record<string, RowJustifications>> = {};
-              for (const [pKey, pMap] of Object.entries(d.allPeriods)) {
-                cleanedAll[pKey] = cleanFakeJustifications(pMap as Record<string, RowJustifications>);
-              }
-              companyPeriodsCacheRef.current[cid] = {
-                ...(companyPeriodsCacheRef.current[cid] || {}),
-                ...cleanedAll,
-              };
-            }
-            if (d?.success && d.allLookupKeys && typeof d.allLookupKeys === 'object') {
-              for (const [pKey, lMap] of Object.entries(d.allLookupKeys)) {
-                if (lMap && typeof lMap === 'object') {
-                  companyLookupCacheRef.current[`${cid}:${pKey}`] = lMap as Record<string, RowJustifications>;
-                }
-              }
-            }
-          })
-          .catch(() => {});
-      });
+      // Justificativas são carregadas sob demanda ao abrir cada empresa.
 
       const resp = await fetch(`/api/gcp/auto-load${forceRefresh ? '?refresh=1' : ''}`);
       if (!resp.ok) {
@@ -341,6 +323,7 @@ export default function App() {
           }
         }
         showToast(`Conectado ao BigQuery! ${data.totalRows} registros carregados.`, 'success');
+        autoLoadCompletedRef.current = true;
       } else {
         throw new Error(data.message || 'Nenhum dado retornado do BigQuery.');
       }
@@ -350,6 +333,14 @@ export default function App() {
       setGcpLoadError(msg);
     } finally {
       setIsAutoLoadingGcp(false);
+    }
+    })();
+
+    autoLoadInFlightRef.current = loadPromise;
+    try {
+      await loadPromise;
+    } finally {
+      if (autoLoadInFlightRef.current === loadPromise) autoLoadInFlightRef.current = null;
     }
   };
 
@@ -1017,48 +1008,64 @@ export default function App() {
   const handleExportRazaoExcel = async () => {
     const cid = activeCompany || 'nio';
     const cInfo = COMPANIES[cid];
+    const isDetailedExport =
+      (cid === 'nio' && selectedDiretoria !== 'ALL') ||
+      (cid === 'vtal' && selectedArea !== 'ALL') ||
+      cid === 'tecto';
+    const totalParts = isDetailedExport ? 2 : 1;
     try {
       setIsExportingExcel(true);
       showToast(
-        `Extraindo base de razão em Excel (${cInfo.shortName}) conforme filtro selecionado...`,
+        isDetailedExport
+          ? `Extraindo base detalhada (${cInfo.shortName}) em 2 arquivos mais leves...`
+          : `Extraindo base de razão em Excel (${cInfo.shortName}) conforme filtro selecionado...`,
         'success'
       );
 
-      const response = await fetch('/api/reports/export-razao-excel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: cid,
-          diretoria: selectedDiretoria,
-          area: selectedArea,
-          period: selectedPeriod,
-        }),
-      });
+      for (let part = 1; part <= totalParts; part += 1) {
+        const response = await fetch('/api/reports/export-razao-excel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            companyId: cid,
+            diretoria: selectedDiretoria,
+            area: selectedArea,
+            period: selectedPeriod,
+            part,
+            totalParts,
+          }),
+        });
 
-      if (!response.ok) {
-        let errMsg = 'Falha ao exportar planilha Excel.';
-        try {
-          const errJson = await response.json();
-          if (errJson?.message) errMsg = errJson.message;
-        } catch {}
-        throw new Error(errMsg);
+        if (!response.ok) {
+          let errMsg = 'Falha ao exportar planilha Excel.';
+          try {
+            const errJson = await response.json();
+            if (errJson?.message) errMsg = errJson.message;
+          } catch {}
+          throw new Error(errMsg);
+        }
+
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const fileMatch = disposition.match(/filename="?([^"]+)"?/i);
+        const downloadName = fileMatch?.[1] || `Razao_${cInfo.shortName}_Parte_${part}.xlsx`;
+
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = downloadName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
       }
 
-      const disposition = response.headers.get('Content-Disposition') || '';
-      const fileMatch = disposition.match(/filename="?([^"]+)"?/i);
-      const downloadName = fileMatch?.[1] || `Razao_${cInfo.shortName}.xlsx`;
-
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = downloadName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-
-      showToast(`Planilha Excel (${downloadName}) baixada com sucesso!`, 'success');
+      showToast(
+        totalParts === 2
+          ? 'Base detalhada baixada com sucesso em 2 arquivos Excel.'
+          : `Planilha Excel (${cInfo.shortName}) baixada com sucesso!`,
+        'success'
+      );
     } catch (err: unknown) {
       showToast(
         `Erro ao baixar Excel: ${err instanceof Error ? err.message : 'Falha na extração'}`,
