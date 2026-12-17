@@ -1,4 +1,5 @@
 import { BigQuery } from '@google-cloud/bigquery';
+import * as XLSX from 'xlsx';
 import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
 import { parseAnomesList } from './anomesUtils';
@@ -21,10 +22,14 @@ const PL_LEAF_EXEC_EXPR = `
       THEN 'pdd_projetada'
     WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'FINANÇAS - CONSULTORIAS' THEN 'ovh_consultoria'
     WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'BPO' THEN 'ovh_bpo'
-    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('FINANÇAS - VIAGENS', 'FINANÇAS - SEGUROS', 'FINANÇAS - OTHER', 'TAX - OTHER TAX EXPENSES')
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'FINANÇAS - VIAGENS' THEN 'ovh_viagens'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('FINANÇAS - SEGUROS', 'FINANÇAS - OTHER', 'TAX - OTHER TAX EXPENSES')
       THEN 'ovh_others'
     WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'INTERNATIONAL CONNECTIVITY - REAL ESTATE'
-      OR UPPER(TRIM(COALESCE(Pais, 'Brasil'))) NOT IN ('BRASIL', 'BR', '')
+      OR (
+        UPPER(TRIM(AREA)) = 'REAL ESTATE'
+        AND UPPER(TRIM(COALESCE(Pais, 'Brasil'))) NOT IN ('BRASIL', 'BR', '')
+      )
       THEN 'ex_brasil'
     WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%SERV. PÚB%'
       OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%LOGÍSTICA%'
@@ -39,8 +44,87 @@ const PL_LEAF_EXEC_EXPR = `
     WHEN UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%IPTU%'
       OR UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('TAX - OTHER TAX REAL ESTATE', 'RE OPEX - RENTALS - IPTU')
       OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%TAXAS%'
+      OR (
+        TRIM(COALESCE(conta_do_razao, '')) = '4110010108'
+        AND TRIM(COALESCE(centro_custo, '')) = 'BR01932625'
+      )
       THEN 'rentals_iptu'
     WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'MOBILE SOLUTIONS - REAL ESTATE'
+      OR (
+        UPPER(TRIM(AREA)) = 'REAL ESTATE'
+        AND TRIM(COALESCE(centro_custo, '')) IN ('BR01935615', 'BR01935616')
+      )
+      THEN 'rentals_demais'
+    ELSE 'rentals_tec'
+  END
+`;
+
+const PL_LEAF_DRE_FINAL_EXPR = `
+  CASE
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('REAL ESTATE - VENDA DE PRÉDIOS', 'REAL ESTATE - VENDA DE PREDIOS')
+      THEN 'rev_venda_predios'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'REAL ESTATE REVENUE'
+      OR (UPPER(TRIM(NIVEL_1)) LIKE '%NET REVENUE%' AND UPPER(TRIM(AREA)) = 'REAL ESTATE')
+      THEN CASE
+        WHEN LOWER(COALESCE(texto, '')) LIKE '%equity%'
+          OR LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%equity%'
+          OR (
+            UPPER(TRIM(TIPO)) = 'BUDGET 2026'
+            AND TRIM(anomes) = '2026/12'
+            AND TRIM(COALESCE(centro_custo, '')) = 'BR01932625'
+            AND LOWER(COALESCE(texto, '')) LIKE '%stefan%'
+            AND ABS(valor - 33475000) < 1
+          )
+          THEN 'rev_outras'
+        ELSE 'rev_locacoes'
+      END
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'PDD V.TAL' OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%PDD%'
+      THEN 'pdd_projetada'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'FINANÇAS - CONSULTORIAS' THEN 'ovh_consultoria'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'BPO' THEN 'ovh_bpo'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'FINANÇAS - VIAGENS' THEN 'ovh_viagens'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('FINANÇAS - SEGUROS', 'FINANÇAS - OTHER', 'TAX - OTHER TAX EXPENSES')
+      THEN 'ovh_others'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'INTERNATIONAL CONNECTIVITY - REAL ESTATE'
+      OR (
+        UPPER(TRIM(AREA)) = 'REAL ESTATE'
+        AND UPPER(TRIM(COALESCE(Pais, 'Brasil'))) NOT IN ('BRASIL', 'BR', '')
+      )
+      THEN 'ex_brasil'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%SERV. PÚB%'
+      OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%LOGÍSTICA%'
+      OR UPPER(TRIM(TIPO_RE)) LIKE '%ÁGUA%'
+      OR UPPER(TRIM(TIPO_RE)) LIKE '%AGUA%'
+      THEN CASE WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'util_comodato' ELSE 'util_agua' END
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('RE OPEX - MAINTENANCE', 'FACILITIES OPEX')
+      THEN CASE WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'fac_comodato' ELSE 'fac_manutencao' END
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - CLEANING'
+      THEN CASE WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'fac_comodato' ELSE 'fac_limpeza' END
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - IFRS16'
+      OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%IFRS%'
+      OR (
+        UPPER(TRIM(COALESCE(tipo_de_documento, ''))) = 'LI'
+        AND LOWER(COALESCE(texto, '')) LIKE '%compensa%leas%'
+      )
+      THEN 'rentals_ifrs16'
+    WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'rentals_comodato'
+    WHEN UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%IPTU%'
+      OR UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('TAX - OTHER TAX REAL ESTATE', 'RE OPEX - RENTALS - IPTU')
+      OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%TAXAS%'
+      OR (
+        TRIM(COALESCE(conta_do_razao, CONTA, '')) = '4110010108'
+        AND TRIM(COALESCE(centro_custo, '')) = 'BR01932625'
+      )
+      THEN 'rentals_iptu'
+    WHEN UPPER(TRIM(COALESCE(ESTACAO_TIPO_OPERACAO, ''))) = 'PREDIO ADM' THEN 'rentals_adm'
+    WHEN UPPER(TRIM(COALESCE(ESTACAO_TIPO_OPERACAO, ''))) IN ('ANTENA', 'FTTH', 'COLOCATION', 'CORE', 'ILA', 'CONDOMINIO', 'ESTACAO', 'SITE')
+      THEN 'rentals_tec'
+    WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'MOBILE SOLUTIONS - REAL ESTATE'
+      OR (
+        UPPER(TRIM(AREA)) = 'REAL ESTATE'
+        AND TRIM(COALESCE(centro_custo, '')) IN ('BR01935615', 'BR01935616')
+      )
+      OR UPPER(TRIM(TIPO_RE)) LIKE '%DEMAIS%'
       THEN 'rentals_demais'
     ELSE 'rentals_tec'
   END
@@ -127,36 +211,15 @@ async function runBqQuery(
   }
 }
 
-function buildRealEstateWhereClause(
+function buildRealEstateDimensionConditions(
   filters: RealEstateFilterParams,
-  options: { skipTipo?: boolean } = {}
+  ufExpr: string
 ): {
-  whereSql: string;
+  conditions: string[];
   params: Record<string, unknown>;
-  ufExpr: string;
 } {
-  const ufExpr = filters.ufMode === 'registered' ? UF_REGISTERED_EXPR : UF_CONSOLIDATED_EXPR;
-  const targetTipo = (filters.tipo && filters.tipo.trim()) || 'ACTUAL 2026';
-
-  const conditions: string[] = ["UPPER(TRIM(AREA)) = 'REAL ESTATE'"];
+  const conditions: string[] = [];
   const params: Record<string, unknown> = {};
-  if (!options.skipTipo) {
-    conditions.push('UPPER(TRIM(TIPO)) = UPPER(@tipo)');
-    params.tipo = targetTipo;
-  } else {
-    conditions.push(
-      "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 8+4', 'FCST 4+8')"
-    );
-  }
-
-  const anomesList = parseAnomesList(filters.anomes);
-  if (anomesList.length === 1) {
-    conditions.push('TRIM(anomes) = @anomes');
-    params.anomes = anomesList[0];
-  } else if (anomesList.length > 1) {
-    conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
-    params.anomesList = anomesList;
-  }
 
   if (filters.contrato && filters.contrato !== 'ALL') {
     if (filters.contrato === '__EMPTY__') {
@@ -243,6 +306,44 @@ function buildRealEstateWhereClause(
     params.searchLike = `%${filters.search.trim().toLowerCase()}%`;
   }
 
+  return { conditions, params };
+}
+
+function buildRealEstateWhereClause(
+  filters: RealEstateFilterParams,
+  options: { skipTipo?: boolean } = {}
+): {
+  whereSql: string;
+  params: Record<string, unknown>;
+  ufExpr: string;
+} {
+  const ufExpr = filters.ufMode === 'registered' ? UF_REGISTERED_EXPR : UF_CONSOLIDATED_EXPR;
+  const targetTipo = (filters.tipo && filters.tipo.trim()) || 'ACTUAL 2026';
+
+  const conditions: string[] = ["UPPER(TRIM(AREA)) = 'REAL ESTATE'"];
+  const params: Record<string, unknown> = {};
+  if (!options.skipTipo) {
+    conditions.push('UPPER(TRIM(TIPO)) = UPPER(@tipo)');
+    params.tipo = targetTipo;
+  } else {
+    conditions.push(
+      "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'ACTUAL 2026', 'FCST 8+4', 'FCST 4+8')"
+    );
+  }
+
+  const anomesList = parseAnomesList(filters.anomes);
+  if (anomesList.length === 1) {
+    conditions.push('TRIM(anomes) = @anomes');
+    params.anomes = anomesList[0];
+  } else if (anomesList.length > 1) {
+    conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+    params.anomesList = anomesList;
+  }
+
+  const dim = buildRealEstateDimensionConditions(filters, ufExpr);
+  conditions.push(...dim.conditions);
+  Object.assign(params, dim.params);
+
   return {
     whereSql: conditions.join(' AND '),
     params,
@@ -250,9 +351,9 @@ function buildRealEstateWhereClause(
   };
 }
 
-function buildRealEstateExecWhereClause(filters: RealEstateFilterParams): {
+function buildRealEstateExecDimensionConditions(filters: RealEstateFilterParams): {
   canMatch: boolean;
-  whereSql: string;
+  conditions: string[];
   params: Record<string, unknown>;
 } {
   const hasDreFinalOnlyFilter =
@@ -264,23 +365,11 @@ function buildRealEstateExecWhereClause(filters: RealEstateFilterParams): {
     (filters.tipoRe && filters.tipoRe !== 'ALL');
 
   if (hasDreFinalOnlyFilter) {
-    return { canMatch: false, whereSql: '1 = 0', params: {} };
+    return { canMatch: false, conditions: ['1 = 0'], params: {} };
   }
 
-  const conditions: string[] = [
-    "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
-    "UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'",
-  ];
+  const conditions: string[] = [];
   const params: Record<string, unknown> = {};
-
-  const execAnomesList = parseAnomesList(filters.anomes);
-  if (execAnomesList.length === 1) {
-    conditions.push('TRIM(anomes) = @anomes');
-    params.anomes = execAnomesList[0];
-  } else if (execAnomesList.length > 1) {
-    conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
-    params.anomesList = execAnomesList;
-  }
 
   if (filters.centroCusto && filters.centroCusto !== 'ALL') {
     if (filters.centroCusto === '__EMPTY__') {
@@ -312,6 +401,36 @@ function buildRealEstateExecWhereClause(filters: RealEstateFilterParams): {
     )`);
     params.searchLike = `%${filters.search.trim().toLowerCase()}%`;
   }
+
+  return { canMatch: true, conditions, params };
+}
+
+function buildRealEstateExecWhereClause(filters: RealEstateFilterParams): {
+  canMatch: boolean;
+  whereSql: string;
+  params: Record<string, unknown>;
+} {
+  const execDim = buildRealEstateExecDimensionConditions(filters);
+  if (!execDim.canMatch) {
+    return { canMatch: false, whereSql: '1 = 0', params: {} };
+  }
+
+  const conditions: string[] = [
+    "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
+    "UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'",
+  ];
+  const params: Record<string, unknown> = { ...execDim.params };
+
+  const execAnomesList = parseAnomesList(filters.anomes);
+  if (execAnomesList.length === 1) {
+    conditions.push('TRIM(anomes) = @anomes');
+    params.anomes = execAnomesList[0];
+  } else if (execAnomesList.length > 1) {
+    conditions.push('TRIM(anomes) IN UNNEST(@anomesList)');
+    params.anomesList = execAnomesList;
+  }
+
+  conditions.push(...execDim.conditions);
 
   return {
     canMatch: true,
@@ -558,51 +677,7 @@ export async function getRealEstateDashboardData(
     skipTipo: true,
   });
 
-  const plLeafExpr = `
-    CASE
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('REAL ESTATE - VENDA DE PRÉDIOS', 'REAL ESTATE - VENDA DE PREDIOS')
-        THEN 'rev_venda_predios'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'REAL ESTATE REVENUE'
-        OR (UPPER(TRIM(NIVEL_1)) LIKE '%NET REVENUE%' AND UPPER(TRIM(AREA)) = 'REAL ESTATE')
-        THEN CASE
-          WHEN LOWER(COALESCE(texto, '')) LIKE '%equity%' OR LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%equity%'
-            THEN 'rev_outras'
-          ELSE 'rev_locacoes'
-        END
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'PDD V.TAL' OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%PDD%'
-        THEN 'pdd_projetada'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'FINANÇAS - CONSULTORIAS' THEN 'ovh_consultoria'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'BPO' THEN 'ovh_bpo'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('FINANÇAS - VIAGENS', 'FINANÇAS - SEGUROS', 'FINANÇAS - OTHER', 'TAX - OTHER TAX EXPENSES')
-        THEN 'ovh_others'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'INTERNATIONAL CONNECTIVITY - REAL ESTATE'
-        OR UPPER(TRIM(COALESCE(Pais, 'Brasil'))) NOT IN ('BRASIL', 'BR', '')
-        THEN 'ex_brasil'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%SERV. PÚB%'
-        OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%LOGÍSTICA%'
-        OR UPPER(TRIM(TIPO_RE)) LIKE '%ÁGUA%'
-        OR UPPER(TRIM(TIPO_RE)) LIKE '%AGUA%'
-        THEN CASE WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'util_comodato' ELSE 'util_agua' END
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('RE OPEX - MAINTENANCE', 'FACILITIES OPEX')
-        THEN CASE WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'fac_comodato' ELSE 'fac_manutencao' END
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - CLEANING'
-        THEN CASE WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'fac_comodato' ELSE 'fac_limpeza' END
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - IFRS16'
-        OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%IFRS%'
-        THEN 'rentals_ifrs16'
-      WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'rentals_comodato'
-      WHEN UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%IPTU%'
-        OR UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('TAX - OTHER TAX REAL ESTATE', 'RE OPEX - RENTALS - IPTU')
-        OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%TAXAS%'
-        THEN 'rentals_iptu'
-      WHEN UPPER(TRIM(COALESCE(ESTACAO_TIPO_OPERACAO, ''))) = 'PREDIO ADM' THEN 'rentals_adm'
-      WHEN UPPER(TRIM(COALESCE(ESTACAO_TIPO_OPERACAO, ''))) IN ('ANTENA', 'FTTH', 'COLOCATION', 'CORE', 'ILA', 'CONDOMINIO', 'ESTACAO', 'SITE')
-        THEN 'rentals_tec'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'MOBILE SOLUTIONS - REAL ESTATE' OR UPPER(TRIM(TIPO_RE)) LIKE '%DEMAIS%'
-        THEN 'rentals_demais'
-      ELSE 'rentals_tec'
-    END
-  `;
+  const plLeafExpr = PL_LEAF_DRE_FINAL_EXPR;
 
   const execFct102Filter = buildRealEstateExecWhereClause(filters);
 
@@ -908,7 +983,8 @@ export async function getRealEstateDashboardData(
         ex_brasil: { label: 'Ex-Brasil (Latam)', group: 'Internacional', order: 16 },
         ovh_consultoria: { label: 'Overhead — Consultoria', group: 'Overhead', order: 17 },
         ovh_bpo: { label: 'Overhead — BPO', group: 'Overhead', order: 18 },
-        ovh_others: { label: 'Overhead — Demais', group: 'Overhead', order: 19 },
+        ovh_viagens: { label: 'Overhead — Viagens', group: 'Overhead', order: 19 },
+        ovh_others: { label: 'Overhead — Demais', group: 'Overhead', order: 20 },
       };
       const fct102Map = new Map<string, { val: number; rows: number }>();
       for (const r of plFct102Rows) {
@@ -1423,6 +1499,7 @@ export type PlLeafKey =
   | 'ex_brasil'
   | 'ovh_consultoria'
   | 'ovh_bpo'
+  | 'ovh_viagens'
   | 'ovh_others';
 
 export interface PlRowComputed {
@@ -1618,20 +1695,32 @@ const PL_ROW_DEFS: Array<{
     label: 'Overhead',
     level: 1,
     isSectionHeader: true,
-    childrenIds: ['ovh_consultoria', 'ovh_bpo', 'ovh_others'],
+    childrenIds: ['ovh_consultoria', 'ovh_bpo', 'ovh_viagens', 'ovh_others'],
   },
   { id: 'ovh_consultoria', label: 'Consultoria', level: 2, leafKey: 'ovh_consultoria' },
   { id: 'ovh_bpo', label: 'BPO', level: 2, leafKey: 'ovh_bpo' },
-  { id: 'ovh_others', label: 'Others (Viagens, Seguros e Outros)', level: 2, leafKey: 'ovh_others' },
+  { id: 'ovh_viagens', label: 'Viagens', level: 2, leafKey: 'ovh_viagens' },
+  { id: 'ovh_others', label: 'Others (Seguros e Outros)', level: 2, leafKey: 'ovh_others' },
 ];
 
 export async function getRealEstateExcelModelData(
   bigquery: BigQuery,
-  options: { actCutoffMonth?: number; includeOverheadCc?: boolean } = {}
+  options: {
+    actCutoffMonth?: number;
+    includeOverheadCc?: boolean;
+    filters?: RealEstateFilterParams;
+  } = {}
 ): Promise<RealEstateExcelModelResponse> {
   const cutoff = Math.min(11, Math.max(1, Math.trunc(options.actCutoffMonth || 10)));
   const includeOverheadCc = options.includeOverheadCc !== false;
-  const cacheKey = `${cutoff}:${includeOverheadCc ? 'withCC' : 'areaOnly'}`;
+  const activeFilters = options.filters || {};
+  const ufExpr = activeFilters.ufMode === 'registered' ? UF_REGISTERED_EXPR : UF_CONSOLIDATED_EXPR;
+  const dim = buildRealEstateDimensionConditions(activeFilters, ufExpr);
+  const execDim = buildRealEstateExecDimensionConditions(activeFilters);
+
+  const filterKeyPart =
+    dim.conditions.length > 0 ? `:${JSON.stringify(dim.params)}:${activeFilters.ufMode || 'consolidated'}` : '';
+  const cacheKey = `${cutoff}:${includeOverheadCc ? 'withCC' : 'areaOnly'}${filterKeyPart}`;
   const now = Date.now();
   const cached = excelModelCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -1656,86 +1745,14 @@ export async function getRealEstateExcelModelData(
        )`
     : `UPPER(TRIM(AREA)) = 'REAL ESTATE'`;
 
-  const leafSqlExpr = `
-    CASE
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'REAL ESTATE - VENDA DE PRÉDIOS'
-        OR UPPER(TRIM(CLASSIFICACAO_FPA)) = 'REAL ESTATE - VENDA DE PREDIOS'
-        THEN 'rev_venda_predios'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'REAL ESTATE REVENUE'
-        OR (UPPER(TRIM(NIVEL_1)) LIKE '%NET REVENUE%' AND UPPER(TRIM(AREA)) = 'REAL ESTATE')
-        THEN CASE
-          WHEN LOWER(COALESCE(texto, '')) LIKE '%equity%' OR LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE '%equity%'
-            THEN 'rev_outras'
-          ELSE 'rev_locacoes'
-        END
+  const leafSqlExpr = PL_LEAF_DRE_FINAL_EXPR;
 
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'PDD V.TAL'
-        OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%PDD%'
-        THEN 'pdd_projetada'
-
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'FINANÇAS - CONSULTORIAS' THEN 'ovh_consultoria'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'BPO' THEN 'ovh_bpo'
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN (
-        'FINANÇAS - VIAGENS',
-        'FINANÇAS - SEGUROS',
-        'FINANÇAS - OTHER',
-        'TAX - OTHER TAX EXPENSES'
-      ) THEN 'ovh_others'
-
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'INTERNATIONAL CONNECTIVITY - REAL ESTATE'
-        OR UPPER(TRIM(COALESCE(Pais, 'Brasil'))) NOT IN ('BRASIL', 'BR', '')
-        THEN 'ex_brasil'
-
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%SERV. PÚB%'
-        OR UPPER(TRIM(CLASSIFICACAO_FPA)) LIKE '%LOGÍSTICA%'
-        OR UPPER(TRIM(TIPO_RE)) LIKE '%ÁGUA%'
-        OR UPPER(TRIM(TIPO_RE)) LIKE '%AGUA%'
-        THEN CASE
-          WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'util_comodato'
-          ELSE 'util_agua'
-        END
-
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('RE OPEX - MAINTENANCE', 'FACILITIES OPEX')
-        THEN CASE
-          WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'fac_comodato'
-          ELSE 'fac_manutencao'
-        END
-
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - CLEANING'
-        THEN CASE
-          WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%' THEN 'fac_comodato'
-          ELSE 'fac_limpeza'
-        END
-
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'RE OPEX - IFRS16'
-        OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%IFRS%'
-        THEN 'rentals_ifrs16'
-
-      WHEN UPPER(TRIM(TIPO_RE)) LIKE '%COMODATO%'
-        THEN 'rentals_comodato'
-
-      WHEN UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%IPTU%'
-        OR UPPER(TRIM(CLASSIFICACAO_FPA)) IN ('TAX - OTHER TAX REAL ESTATE', 'RE OPEX - RENTALS - IPTU')
-        OR UPPER(COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '')) LIKE '%TAXAS%'
-        THEN 'rentals_iptu'
-
-      WHEN UPPER(TRIM(COALESCE(ESTACAO_TIPO_OPERACAO, ''))) = 'PREDIO ADM'
-        THEN 'rentals_adm'
-
-      WHEN UPPER(TRIM(COALESCE(ESTACAO_TIPO_OPERACAO, ''))) IN (
-        'ANTENA', 'FTTH', 'COLOCATION', 'CORE', 'ILA', 'CONDOMINIO', 'ESTACAO', 'SITE'
-      )
-        THEN 'rentals_tec'
-
-      WHEN UPPER(TRIM(CLASSIFICACAO_FPA)) = 'MOBILE SOLUTIONS - REAL ESTATE'
-        THEN 'rentals_demais'
-
-      WHEN UPPER(TRIM(TIPO_RE)) LIKE '%DEMAIS%'
-        THEN 'rentals_demais'
-
-      ELSE 'rentals_tec'
-    END
-  `;
+  const dreWhereConditions = [
+    scopeWhere,
+    "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'FCST 8+4', 'ACTUAL 2026', 'ACTUAL 2025')",
+    "NULLIF(TRIM(anomes), '') IS NOT NULL",
+    ...dim.conditions,
+  ];
 
   const sql = `
     SELECT
@@ -1749,11 +1766,16 @@ export async function getRealEstateExcelModelData(
       (${leafSqlExpr}) AS leaf_key,
       COALESCE(SUM(valor), 0) AS total_valor
     FROM ${DRE_FINAL_TABLE}
-    WHERE ${scopeWhere}
-      AND UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'FCST 8+4', 'ACTUAL 2026', 'ACTUAL 2025')
-      AND NULLIF(TRIM(anomes), '') IS NOT NULL
+    WHERE ${dreWhereConditions.join(' AND ')}
     GROUP BY 1, 2, 3
   `;
+
+  const execWhereConditions = [
+    scopeWhere,
+    "UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'",
+    "NULLIF(TRIM(anomes), '') IS NOT NULL",
+    ...execDim.conditions,
+  ];
 
   const execFct102Sql = `
     SELECT
@@ -1761,15 +1783,13 @@ export async function getRealEstateExcelModelData(
       (${PL_LEAF_EXEC_EXPR}) AS leaf_key,
       COALESCE(SUM(valor), 0) AS total_valor
     FROM ${DRE_EXEC_TABLE}
-    WHERE ${scopeWhere}
-      AND UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'
-      AND NULLIF(TRIM(anomes), '') IS NOT NULL
+    WHERE ${execWhereConditions.join(' AND ')}
     GROUP BY 1, 2
   `;
 
   const [rawRows, execFct102Rows] = await Promise.all([
-    runBqQuery(bigquery, sql),
-    runBqQuery(bigquery, execFct102Sql),
+    runBqQuery(bigquery, sql, dim.params),
+    execDim.canMatch ? runBqQuery(bigquery, execFct102Sql, execDim.params) : Promise.resolve([]),
   ]);
 
   // Acumuladores por leaf_key -> [12 meses]
@@ -2001,7 +2021,7 @@ export async function getRealEstateExcelModelData(
       mk('util_opex', 'Custo Mensal Opex', 2, utilBgt, utilAct),
       mk('pdd', 'PDD projetada', 1, pddBgt, pddAct),
       mk('ex_br', 'Ex Brasil (Latam)', 1, exBrBgt, exBrAct),
-      mk('overhead', 'Overhead (Consultoria + BPO + Outros)', 1, ovhBgt, ovhAct),
+      mk('overhead', 'Overhead (Consultoria + BPO + Viagens + Outros)', 1, ovhBgt, ovhAct),
     ];
   };
 
@@ -2024,6 +2044,7 @@ export async function getRealEstateExcelModelData(
       'ex_brasil',
       'ovh_consultoria',
       'ovh_bpo',
+      'ovh_viagens',
       'ovh_others',
     ];
 
@@ -2084,7 +2105,12 @@ export async function getRealEstateExcelModelData(
 
 export async function exportRealEstateExcelModelBuffer(
   bigquery: BigQuery,
-  options: { actCutoffMonth?: number; includeOverheadCc?: boolean; excelSign?: boolean } = {}
+  options: {
+    actCutoffMonth?: number;
+    includeOverheadCc?: boolean;
+    excelSign?: boolean;
+    filters?: RealEstateFilterParams;
+  } = {}
 ): Promise<{ buffer: Buffer }> {
   const model = await getRealEstateExcelModelData(bigquery, options);
   const signMult = options.excelSign === false ? 1 : -1;
@@ -2124,4 +2150,364 @@ export async function exportRealEstateExcelModelBuffer(
 
   const buffer = await buildFastXlsxBuffer(flatRows, 'Real_Estate_Base_PL');
   return { buffer };
+}
+
+export function exportRealEstateDeparaRulesBuffer(): Buffer {
+  const rulesRows = [
+    {
+      Ordem_Prioridade: 1,
+      Grupo_PL: 'Net Revenue',
+      Linha_Visao_Executiva: 'Venda Prédios V.tal',
+      Linha_Visao_Excel_PL: 'Venda Prédios V.tal',
+      Chave_Tecnica: 'rev_venda_predios',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA (e texto/atribuicao no quadro de vendas)',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA IN ('REAL ESTATE - VENDA DE PRÉDIOS', 'REAL ESTATE - VENDA DE PREDIOS')",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "CLASSIFICACAO_FPA IN ('REAL ESTATE - VENDA DE PRÉDIOS', 'REAL ESTATE - VENDA DE PREDIOS')",
+      Observacoes:
+        'Excluída da tabela gerencial "Net Revenue (sem Venda Prédio)". No card detalhado de vendas também busca texto/atribuicao com "venda imovel" ou "venda de predio".',
+    },
+    {
+      Ordem_Prioridade: 2,
+      Grupo_PL: 'Net Revenue',
+      Linha_Visao_Executiva: 'Equity Oi / Outras Receitas',
+      Linha_Visao_Excel_PL: 'Equity Oi / Outras Receitas',
+      Chave_Tecnica: 'rev_outras',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, NIVEL_1, AREA, TIPO, anomes, centro_custo, texto, valor, DESCRICAO_CONTA_CONTABIL',
+      Regra_DRE_FINAL:
+        "(CLASSIFICACAO_FPA = 'REAL ESTATE REVENUE' OU (NIVEL_1 LIKE '%NET REVENUE%' AND AREA = 'REAL ESTATE')) E (texto/DESCRICAO_CONTA_CONTABIL LIKE '%equity%' OU lançamento BGT 2026 2026/12 CC BR01932625 R$ 33,475Mn texto '%stefan%')",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "(CLASSIFICACAO_FPA = 'REAL ESTATE REVENUE' OU (NIVEL_1 LIKE '%NET REVENUE%' AND AREA = 'REAL ESTATE')) E DESCRICAO_CONTA_CONTABIL LIKE '%equity%'",
+      Observacoes:
+        'Não possui realização; o BGT 2026 de R$ 33,475Mn foi segregado de Receita c/ Locações para esta linha de Equity Oi / Outras Receitas.',
+    },
+    {
+      Ordem_Prioridade: 3,
+      Grupo_PL: 'Net Revenue',
+      Linha_Visao_Executiva: 'Receita c/ Locações',
+      Linha_Visao_Excel_PL: 'Receita c/ Locações',
+      Chave_Tecnica: 'rev_locacoes',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, NIVEL_1, AREA',
+      Regra_DRE_FINAL:
+        "Demais linhas com CLASSIFICACAO_FPA = 'REAL ESTATE REVENUE' OU (NIVEL_1 LIKE '%NET REVENUE%' AND AREA = 'REAL ESTATE')",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "Demais linhas com CLASSIFICACAO_FPA = 'REAL ESTATE REVENUE' OU (NIVEL_1 LIKE '%NET REVENUE%' AND AREA = 'REAL ESTATE')",
+      Observacoes: 'Receita líquida operacional de Real Estate (exceto Equity, BGT 33,475Mn Equity Oi e Venda de Prédios).',
+    },
+    {
+      Ordem_Prioridade: 4,
+      Grupo_PL: 'Provisões',
+      Linha_Visao_Executiva: 'PDD Projetada',
+      Linha_Visao_Excel_PL: 'PDD projetada',
+      Chave_Tecnica: 'pdd_projetada',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA',
+      Regra_DRE_FINAL: "CLASSIFICACAO_FPA = 'PDD V.TAL' OU CLASSIFICACAO_FPA LIKE '%PDD%'",
+      Regra_DRE_FINAL_EXECUTIVA: "CLASSIFICACAO_FPA = 'PDD V.TAL' OU CLASSIFICACAO_FPA LIKE '%PDD%'",
+      Observacoes:
+        'Na Visão Excel, quando o CC BR01932625 está incluído, também entra PDD V.TAL desse CC. Excluída da Visão Gerencial (sem estação técnica e PDD).',
+    },
+    {
+      Ordem_Prioridade: 5,
+      Grupo_PL: 'Overhead',
+      Linha_Visao_Executiva: 'Overhead — Consultoria',
+      Linha_Visao_Excel_PL: 'Consultoria',
+      Chave_Tecnica: 'ovh_consultoria',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA (e centro_custo BR01932625 na Visão Excel)',
+      Regra_DRE_FINAL: "CLASSIFICACAO_FPA = 'FINANÇAS - CONSULTORIAS'",
+      Regra_DRE_FINAL_EXECUTIVA: "CLASSIFICACAO_FPA = 'FINANÇAS - CONSULTORIAS'",
+      Observacoes: 'Na Visão Excel inclui lançamentos do CC BR01932625 com essa classificação.',
+    },
+    {
+      Ordem_Prioridade: 6,
+      Grupo_PL: 'Overhead',
+      Linha_Visao_Executiva: 'Overhead — BPO',
+      Linha_Visao_Excel_PL: 'BPO',
+      Chave_Tecnica: 'ovh_bpo',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA (e centro_custo BR01932625 na Visão Excel)',
+      Regra_DRE_FINAL: "CLASSIFICACAO_FPA = 'BPO'",
+      Regra_DRE_FINAL_EXECUTIVA: "CLASSIFICACAO_FPA = 'BPO'",
+      Observacoes: 'Na Visão Excel inclui lançamentos do CC BR01932625 com essa classificação.',
+    },
+    {
+      Ordem_Prioridade: 7,
+      Grupo_PL: 'Overhead',
+      Linha_Visao_Executiva: 'Overhead — Viagens',
+      Linha_Visao_Excel_PL: 'Viagens',
+      Chave_Tecnica: 'ovh_viagens',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA (e centro_custo BR01932625 na Visão Excel)',
+      Regra_DRE_FINAL: "CLASSIFICACAO_FPA = 'FINANÇAS - VIAGENS'",
+      Regra_DRE_FINAL_EXECUTIVA: "CLASSIFICACAO_FPA = 'FINANÇAS - VIAGENS'",
+      Observacoes: 'Segregação dedicada de viagens (antes agrupada em Overhead — Demais).',
+    },
+    {
+      Ordem_Prioridade: 8,
+      Grupo_PL: 'Overhead',
+      Linha_Visao_Executiva: 'Overhead — Demais',
+      Linha_Visao_Excel_PL: 'Others (Seguros e Outros)',
+      Chave_Tecnica: 'ovh_others',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA (e centro_custo BR01932625 na Visão Excel)',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA IN ('FINANÇAS - SEGUROS', 'FINANÇAS - OTHER', 'TAX - OTHER TAX EXPENSES')",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "CLASSIFICACAO_FPA IN ('FINANÇAS - SEGUROS', 'FINANÇAS - OTHER', 'TAX - OTHER TAX EXPENSES')",
+      Observacoes: 'Na Visão Excel inclui lançamentos do CC BR01932625 com essas classificações.',
+    },
+    {
+      Ordem_Prioridade: 9,
+      Grupo_PL: 'Internacional',
+      Linha_Visao_Executiva: 'Ex-Brasil (Latam)',
+      Linha_Visao_Excel_PL: 'Ex Brasil (Latam)',
+      Chave_Tecnica: 'ex_brasil',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, AREA, Pais',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA = 'INTERNATIONAL CONNECTIVITY - REAL ESTATE' OU (AREA = 'REAL ESTATE' E COALESCE(Pais, 'Brasil') NOT IN ('BRASIL', 'BR', ''))",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "CLASSIFICACAO_FPA = 'INTERNATIONAL CONNECTIVITY - REAL ESTATE' OU (AREA = 'REAL ESTATE' E COALESCE(Pais, 'Brasil') NOT IN ('BRASIL', 'BR', ''))",
+      Observacoes: 'Aplica-se apenas às rubricas de Real Estate fora do Brasil antes das regras de Rentals/Facilities.',
+    },
+    {
+      Ordem_Prioridade: 10,
+      Grupo_PL: 'Utilidades / Água, Esgoto e Gás',
+      Linha_Visao_Executiva: 'Água & Esgoto — Comodato',
+      Linha_Visao_Excel_PL: 'Comodato (Água/Util.)',
+      Chave_Tecnica: 'util_comodato',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, TIPO_RE',
+      Regra_DRE_FINAL:
+        "(CLASSIFICACAO_FPA LIKE '%SERV. PÚB%' OU CLASSIFICACAO_FPA LIKE '%LOGÍSTICA%' OU TIPO_RE LIKE '%ÁGUA%' OU TIPO_RE LIKE '%AGUA%') E TIPO_RE LIKE '%COMODATO%'",
+      Regra_DRE_FINAL_EXECUTIVA: 'Não se aplica diretamente (DRE_FINAL_EXECUTIVA não possui TIPO_RE).',
+      Observacoes: 'Separa utilidades em regime de comodato antes de alocar o custo mensal padrão.',
+    },
+    {
+      Ordem_Prioridade: 11,
+      Grupo_PL: 'Utilidades / Água, Esgoto e Gás',
+      Linha_Visao_Executiva: 'Água, Esgoto & Gás',
+      Linha_Visao_Excel_PL: 'Custo mensal',
+      Chave_Tecnica: 'util_agua',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, TIPO_RE',
+      Regra_DRE_FINAL:
+        "(CLASSIFICACAO_FPA LIKE '%SERV. PÚB%' OU CLASSIFICACAO_FPA LIKE '%LOGÍSTICA%' OU TIPO_RE LIKE '%ÁGUA%' OU TIPO_RE LIKE '%AGUA%') sem 'COMODATO' em TIPO_RE",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "CLASSIFICACAO_FPA LIKE '%SERV. PÚB%' OU CLASSIFICACAO_FPA LIKE '%LOGÍSTICA%'",
+      Observacoes: 'Na Visão Executiva aparece no grupo "Utilidades"; na Visão Excel como "Água, Esgoto e Gás".',
+    },
+    {
+      Ordem_Prioridade: 12,
+      Grupo_PL: 'Facilities',
+      Linha_Visao_Executiva: 'Facilities — Comodato',
+      Linha_Visao_Excel_PL: 'Comodato (Facilities)',
+      Chave_Tecnica: 'fac_comodato',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, TIPO_RE',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA IN ('RE OPEX - MAINTENANCE', 'FACILITIES OPEX', 'RE OPEX - CLEANING') E TIPO_RE LIKE '%COMODATO%'",
+      Regra_DRE_FINAL_EXECUTIVA: 'Não se aplica diretamente (DRE_FINAL_EXECUTIVA não possui TIPO_RE).',
+      Observacoes: 'Excluída dos totais sem Comodato na aba Análise.',
+    },
+    {
+      Ordem_Prioridade: 13,
+      Grupo_PL: 'Facilities',
+      Linha_Visao_Executiva: 'Facilities — Manutenção Predial',
+      Linha_Visao_Excel_PL: 'Manutenção Predial',
+      Chave_Tecnica: 'fac_manutencao',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, TIPO_RE',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA IN ('RE OPEX - MAINTENANCE', 'FACILITIES OPEX') sem 'COMODATO' em TIPO_RE",
+      Regra_DRE_FINAL_EXECUTIVA: "CLASSIFICACAO_FPA IN ('RE OPEX - MAINTENANCE', 'FACILITIES OPEX')",
+      Observacoes: 'Compõe o total de Facilities.',
+    },
+    {
+      Ordem_Prioridade: 14,
+      Grupo_PL: 'Facilities',
+      Linha_Visao_Executiva: 'Facilities — Limpeza Predial',
+      Linha_Visao_Excel_PL: 'Limpeza Predial',
+      Chave_Tecnica: 'fac_limpeza',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, TIPO_RE',
+      Regra_DRE_FINAL: "CLASSIFICACAO_FPA = 'RE OPEX - CLEANING' sem 'COMODATO' em TIPO_RE",
+      Regra_DRE_FINAL_EXECUTIVA: "CLASSIFICACAO_FPA = 'RE OPEX - CLEANING'",
+      Observacoes: 'Compõe o total de Facilities.',
+    },
+    {
+      Ordem_Prioridade: 15,
+      Grupo_PL: 'Rentals',
+      Linha_Visao_Executiva: 'Rentals — IFRS16',
+      Linha_Visao_Excel_PL: 'IFRS16',
+      Chave_Tecnica: 'rentals_ifrs16',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, tipo_de_documento, texto',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA = 'RE OPEX - IFRS16' OU COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '') LIKE '%IFRS%' OU (tipo_de_documento = 'LI' E texto LIKE '%Compensação de leasing%')",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "CLASSIFICACAO_FPA = 'RE OPEX - IFRS16' OU DESCRICAO_CONTA_CONTABIL LIKE '%IFRS%'",
+      Observacoes: 'Avaliada antes de Comodato, IPTU e tipo de estação para preservar o efeito IFRS16.',
+    },
+    {
+      Ordem_Prioridade: 16,
+      Grupo_PL: 'Rentals',
+      Linha_Visao_Executiva: 'Rentals — Comodato',
+      Linha_Visao_Excel_PL: 'Comodato (Rentals)',
+      Chave_Tecnica: 'rentals_comodato',
+      Colunas_Avaliadas: 'TIPO_RE',
+      Regra_DRE_FINAL: "TIPO_RE LIKE '%COMODATO%' (demais itens que não caíram em Utilidades, Facilities ou IFRS16)",
+      Regra_DRE_FINAL_EXECUTIVA: 'Não se aplica diretamente (DRE_FINAL_EXECUTIVA não possui TIPO_RE).',
+      Observacoes: 'Excluída da visão "Rentals (sem Comodato)" na aba Análise.',
+    },
+    {
+      Ordem_Prioridade: 17,
+      Grupo_PL: 'Rentals',
+      Linha_Visao_Executiva: 'Rentals — IPTU / Taxas',
+      Linha_Visao_Excel_PL: 'IPTU / Taxas',
+      Chave_Tecnica: 'rentals_iptu',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, conta_do_razao, centro_custo',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA IN ('TAX - OTHER TAX REAL ESTATE', 'RE OPEX - RENTALS - IPTU') OU COALESCE(DESCRICAO_CONTA_CONTABIL, CONTA_CONTABIL_DESCRICAO, '') LIKE '%IPTU%'/%'%TAXAS%' OU (conta = '4110010108' E centro_custo = 'BR01932625')",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "CLASSIFICACAO_FPA IN ('TAX - OTHER TAX REAL ESTATE', 'RE OPEX - RENTALS - IPTU') OU DESCRICAO_CONTA_CONTABIL LIKE '%IPTU%'/%'%TAXAS%' OU (conta_do_razao = '4110010108' E centro_custo = 'BR01932625')",
+      Observacoes: 'Agrupa impostos prediais e taxas de Real Estate (incluindo BGT/ACT25 na conta 4110010108 CC BR01932625).',
+    },
+    {
+      Ordem_Prioridade: 18,
+      Grupo_PL: 'Rentals',
+      Linha_Visao_Executiva: 'Rentals — Prédios Administrativos',
+      Linha_Visao_Excel_PL: 'Prédios Administrativos',
+      Chave_Tecnica: 'rentals_adm',
+      Colunas_Avaliadas: 'ESTACAO_TIPO_OPERACAO',
+      Regra_DRE_FINAL: "ESTACAO_TIPO_OPERACAO = 'PREDIO ADM'",
+      Regra_DRE_FINAL_EXECUTIVA: 'Não disponível (DRE_FINAL_EXECUTIVA não possui ESTACAO_TIPO_OPERACAO).',
+      Observacoes:
+        'Depende do cadastro da estação (ESTACAO_TIPO_OPERACAO = PREDIO ADM). Se vazio, cai na regra residual de Prédios Técnicos.',
+    },
+    {
+      Ordem_Prioridade: 19,
+      Grupo_PL: 'Rentals',
+      Linha_Visao_Executiva: 'Rentals — Demais',
+      Linha_Visao_Excel_PL: 'Demais Locações / Mobile',
+      Chave_Tecnica: 'rentals_demais',
+      Colunas_Avaliadas: 'CLASSIFICACAO_FPA, centro_custo, TIPO_RE',
+      Regra_DRE_FINAL:
+        "CLASSIFICACAO_FPA = 'MOBILE SOLUTIONS - REAL ESTATE' OU (AREA = 'REAL ESTATE' E centro_custo IN ('BR01935615', 'BR01935616')) OU TIPO_RE LIKE '%DEMAIS%' (checado após Prédios Técnicos explícitos)",
+      Regra_DRE_FINAL_EXECUTIVA:
+        "CLASSIFICACAO_FPA = 'MOBILE SOLUTIONS - REAL ESTATE' OU (AREA = 'REAL ESTATE' E centro_custo IN ('BR01935615', 'BR01935616'))",
+      Observacoes:
+        'Atenção: se uma linha tiver ESTACAO_TIPO_OPERACAO técnico (ex.: SITE/FTTH) E TIPO_RE = Demais, vence Prédios Técnicos pois é avaliado antes.',
+    },
+    {
+      Ordem_Prioridade: 20,
+      Grupo_PL: 'Rentals',
+      Linha_Visao_Executiva: 'Rentals — Prédios Técnicos',
+      Linha_Visao_Excel_PL: 'Prédios Técnicos',
+      Chave_Tecnica: 'rentals_tec',
+      Colunas_Avaliadas: 'ESTACAO_TIPO_OPERACAO (e regra residual ELSE)',
+      Regra_DRE_FINAL:
+        "ESTACAO_TIPO_OPERACAO IN ('ANTENA', 'FTTH', 'COLOCATION', 'CORE', 'ILA', 'CONDOMINIO', 'ESTACAO', 'SITE') OU ELSE (todo lançamento residual não capturado acima)",
+      Regra_DRE_FINAL_EXECUTIVA: 'ELSE (todo lançamento residual não capturado nas regras acima)',
+      Observacoes:
+        'Funciona como regra explícita para estações técnicas e também como fallback/ELSE padrão. Excluída na "Visão Gerencial" da aba Análise.',
+    },
+  ];
+
+  const sourcesRows = [
+    {
+      Cenario: 'ACTUAL 2026',
+      Tabela_BigQuery: 'vtal-fpea-prd.419556.DRE_FINAL',
+      Filtro_Escopo_Padrao: "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
+      Filtro_Escopo_Visao_Excel:
+        "AREA = 'REAL ESTATE' OU (centro_custo = 'BR01932625' com CLASSIFICACAO_FPA de Consultorias, BPO, Viagens, Seguros, Other, Tax ou PDD)",
+      Observacoes: 'Usado na Visão Executiva, Razão Detalhado e meses realizados (1..cutoff) da Visão Excel.',
+    },
+    {
+      Cenario: 'BUDGET 2026',
+      Tabela_BigQuery: 'vtal-fpea-prd.419556.DRE_FINAL',
+      Filtro_Escopo_Padrao: "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
+      Filtro_Escopo_Visao_Excel: 'Mesmo escopo acima (com opção de incluir CC BR01932625)',
+      Observacoes: 'Base orçada comparativa em toda a página de Real Estate.',
+    },
+    {
+      Cenario: 'FCST 8+4',
+      Tabela_BigQuery: 'vtal-fpea-prd.419556.DRE_FINAL',
+      Filtro_Escopo_Padrao: "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
+      Filtro_Escopo_Visao_Excel: 'Mesmo escopo acima (com opção de incluir CC BR01932625)',
+      Observacoes: 'Também alimenta os meses pós-cutoff (cutoff+1..12) da coluna ACT + FCT na Visão Excel.',
+    },
+    {
+      Cenario: 'FCST 4+8',
+      Tabela_BigQuery: 'vtal-fpea-prd.419556.DRE_FINAL',
+      Filtro_Escopo_Padrao: "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
+      Filtro_Escopo_Visao_Excel: 'Não exibido na Base P&L da Visão Excel (aparece nas aberturas P&L da Visão Executiva)',
+      Observacoes: 'Consultado diretamente da DRE_FINAL.',
+    },
+    {
+      Cenario: 'ACTUAL 2025',
+      Tabela_BigQuery: 'vtal-fpea-prd.419556.DRE_FINAL',
+      Filtro_Escopo_Padrao: "UPPER(TRIM(AREA)) = 'REAL ESTATE'",
+      Filtro_Escopo_Visao_Excel: 'Mesmo escopo acima (com opção de incluir CC BR01932625)',
+      Observacoes: 'Usado para variações YoY (ACT26 vs ACT25) na Visão Excel.',
+    },
+    {
+      Cenario: 'FCST 10+2 BANCO',
+      Tabela_BigQuery: 'vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA',
+      Filtro_Escopo_Padrao: "UPPER(TRIM(AREA)) = 'REAL ESTATE' AND UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'",
+      Filtro_Escopo_Visao_Excel: 'Mesmo escopo acima (com opção de incluir CC BR01932625)',
+      Observacoes:
+        'Tabela executiva agregada; não possui filtros de contrato, UF, estação ou fornecedor e não tem colunas TIPO_RE / ESTACAO_TIPO_OPERACAO.',
+    },
+  ];
+
+  const notesRows = [
+    {
+      Topico: 'Ordem de avaliação (CASE WHEN)',
+      Detalhe:
+        'As regras são avaliadas de cima para baixo (Ordem 1 a 20). O primeiro critério verdadeiro define a classificação da linha.',
+    },
+    {
+      Topico: 'Regra residual (ELSE)',
+      Detalhe:
+        'Qualquer lançamento de Real Estate que não atender às regras 1 a 19 cai automaticamente em "Rentals — Prédios Técnicos" (rentals_tec).',
+    },
+    {
+      Topico: 'Diferença DRE_FINAL vs DRE_FINAL_EXECUTIVA',
+      Detalhe:
+        'Na tabela DRE_FINAL_EXECUTIVA (usada apenas para FCST 10+2 BANCO) não existem ESTACAO_TIPO_OPERACAO, TIPO_RE, texto nem CONTA_CONTABIL_DESCRICAO; portanto Prédios Administrativos e Comodato não são separados no FCST 10+2.',
+    },
+    {
+      Topico: 'Visão P&L vs Visão Gerencial (Aba Análise)',
+      Detalhe:
+        'Ambas excluem Venda de Prédios e Comodato. A Visão Gerencial exclui adicionalmente Prédios Técnicos (rentals_tec) e PDD projetada (pdd_projetada).',
+    },
+    {
+      Topico: 'Centro de Custo de Overhead (BR01932625)',
+      Detalhe:
+        'Na Visão Excel (Análise + Base P&L), quando o botão "Incluir CC Overhead (BR01932625)" está ativo, lançamentos desse CC com classificações de Consultoria, BPO, Viagens, Seguros, Other, Tax e PDD são trazidos para Real Estate mesmo se AREA != REAL ESTATE.',
+    },
+  ];
+
+  const wb = XLSX.utils.book_new();
+
+  const wsRules = XLSX.utils.json_to_sheet(rulesRows);
+  wsRules['!cols'] = [
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 32 },
+    { wch: 30 },
+    { wch: 20 },
+    { wch: 40 },
+    { wch: 68 },
+    { wch: 56 },
+    { wch: 58 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsRules, 'Regras_DePara_RE');
+
+  const wsSources = XLSX.utils.json_to_sheet(sourcesRows);
+  wsSources['!cols'] = [
+    { wch: 20 },
+    { wch: 38 },
+    { wch: 36 },
+    { wch: 58 },
+    { wch: 58 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsSources, 'Fontes_e_Escopo');
+
+  const wsNotes = XLSX.utils.json_to_sheet(notesRows);
+  wsNotes['!cols'] = [{ wch: 36 }, { wch: 105 }];
+  XLSX.utils.book_append_sheet(wb, wsNotes, 'Observacoes_Tecnicas');
+
+  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 }

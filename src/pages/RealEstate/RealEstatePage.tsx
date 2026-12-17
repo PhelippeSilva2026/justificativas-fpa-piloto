@@ -17,7 +17,7 @@ import {
 } from '../../types/realEstate';
 import { RealEstateFilterBar } from '../../components/realestate/RealEstateFilterBar';
 import { RealEstateKpiStrip } from '../../components/realestate/RealEstateKpiStrip';
-import { RealEstateBuildingSalesAndPlSection } from '../../components/realestate/RealEstateBuildingSalesAndPlSection';
+import { RealEstateBasePlSection } from '../../components/realestate/RealEstateBasePlSection';
 import { RealEstateMonthlyChart } from '../../components/realestate/RealEstateMonthlyChart';
 import { RealEstateUfDrilldown } from '../../components/realestate/RealEstateUfDrilldown';
 import { RealEstateBreakdownGrid } from '../../components/realestate/RealEstateBreakdownGrid';
@@ -84,9 +84,11 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
   const [ufDrill, setUfDrill] = useState<RealEstateUfDrilldownData | null>(null);
   const [isDrillLoading, setIsDrillLoading] = useState(false);
 
-  // Estado da Visão Excel (Tabela: Análise + Base P&L)
-  const [actCutoffMonth, setActCutoffMonth] = useState<number>(10);
+  // Estado da Visão Base P&L / Excel (Análise + Base P&L)
+  const [actCutoffMonth, setActCutoffMonth] = useState<number>(11);
   const [includeOverheadCc, setIncludeOverheadCc] = useState<boolean>(true);
+  const [unit, setUnit] = useState<'mi' | 'full'>('mi');
+  const [excelSign, setExcelSign] = useState<boolean>(true);
   const [excelModel, setExcelModel] = useState<RealEstateExcelModelData | null>(null);
   const [isExcelModelLoading, setIsExcelModelLoading] = useState(false);
   const [excelModelError, setExcelModelError] = useState<string | null>(null);
@@ -207,18 +209,48 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
     return () => controller.abort();
   }, [viewMode, selectedDrillUf, filters, debouncedSearch, reloadNonce]);
 
-  // Dados da Visão Excel (Aba Análise + Aba Base P&L)
+  const basePlFilterParams = useMemo(() => {
+    const params = new URLSearchParams({
+      actCutoffMonth: String(actCutoffMonth),
+      includeOverheadCc: String(includeOverheadCc),
+    });
+    if (filters.contrato !== 'ALL') params.set('contrato', filters.contrato);
+    if (filters.uf !== 'ALL') params.set('uf', filters.uf);
+    params.set('ufMode', filters.ufMode);
+    if (filters.centroCusto !== 'ALL') params.set('centroCusto', filters.centroCusto);
+    if (filters.estacao !== 'ALL') params.set('estacao', filters.estacao);
+    if (filters.fornecedor !== 'ALL') params.set('fornecedor', filters.fornecedor);
+    if (filters.pais !== 'ALL') params.set('pais', filters.pais);
+    if (filters.tipoOperacao !== 'ALL') params.set('tipoOperacao', filters.tipoOperacao);
+    if (filters.tipoRe !== 'ALL') params.set('tipoRe', filters.tipoRe);
+    if (filters.classificacao !== 'ALL') params.set('classificacao', filters.classificacao);
+    if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+    return params.toString();
+  }, [
+    actCutoffMonth,
+    includeOverheadCc,
+    filters.contrato,
+    filters.uf,
+    filters.ufMode,
+    filters.centroCusto,
+    filters.estacao,
+    filters.fornecedor,
+    filters.pais,
+    filters.tipoOperacao,
+    filters.tipoRe,
+    filters.classificacao,
+    debouncedSearch,
+  ]);
+
+  // Dados da Visão Excel / Base P&L (Aba Análise + Aba Base P&L)
   useEffect(() => {
     const controller = new AbortController();
     setIsExcelModelLoading(true);
     setExcelModelError(null);
 
-    const params = new URLSearchParams({
-      actCutoffMonth: String(actCutoffMonth),
-      includeOverheadCc: String(includeOverheadCc),
-    });
-
-    fetchWithAutoCredSync(`/api/real-estate/excel-model?${params.toString()}`, { signal: controller.signal })
+    fetchWithAutoCredSync(`/api/real-estate/excel-model?${basePlFilterParams}`, {
+      signal: controller.signal,
+    })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok || !json?.success) {
@@ -237,7 +269,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
       });
 
     return () => controller.abort();
-  }, [actCutoffMonth, includeOverheadCc, reloadNonce]);
+  }, [basePlFilterParams, reloadNonce]);
 
   const handleChangeFilter = useCallback(
     <K extends keyof RealEstateFilterState>(key: K, value: RealEstateFilterState[K]) => {
@@ -291,6 +323,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
       ex_brasil: 'International Connectivity - Real Estate',
       ovh_consultoria: 'Finanças - Consultorias',
       ovh_bpo: 'BPO',
+      ovh_viagens: 'Finanças - Viagens',
     };
     const targetClassif = classifMap[leafKey];
     if (targetClassif) {
@@ -350,7 +383,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
   }, [filters, debouncedSearch]);
 
   const handleExportModelExcel = useCallback(
-    async (excelSign: boolean) => {
+    async (signFlag: boolean) => {
       setIsExporting(true);
       setExportError(null);
       try {
@@ -360,7 +393,18 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
           body: JSON.stringify({
             actCutoffMonth,
             includeOverheadCc,
-            excelSign,
+            excelSign: signFlag,
+            contrato: filters.contrato !== 'ALL' ? filters.contrato : undefined,
+            uf: filters.uf !== 'ALL' ? filters.uf : undefined,
+            ufMode: filters.ufMode,
+            centroCusto: filters.centroCusto !== 'ALL' ? filters.centroCusto : undefined,
+            estacao: filters.estacao !== 'ALL' ? filters.estacao : undefined,
+            fornecedor: filters.fornecedor !== 'ALL' ? filters.fornecedor : undefined,
+            pais: filters.pais !== 'ALL' ? filters.pais : undefined,
+            tipoOperacao: filters.tipoOperacao !== 'ALL' ? filters.tipoOperacao : undefined,
+            tipoRe: filters.tipoRe !== 'ALL' ? filters.tipoRe : undefined,
+            classificacao: filters.classificacao !== 'ALL' ? filters.classificacao : undefined,
+            search: debouncedSearch.trim() || undefined,
           }),
         });
         if (!res.ok) {
@@ -383,8 +427,34 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
         setIsExporting(false);
       }
     },
-    [actCutoffMonth, includeOverheadCc]
+    [actCutoffMonth, includeOverheadCc, filters, debouncedSearch]
   );
+
+  const handleExportDeparaRules = useCallback(async () => {
+    setIsExporting(true);
+    setExportError(null);
+    try {
+      const res = await fetch('/api/real-estate/export-depara-rules');
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson?.message || 'Erro ao gerar planilha de regras De/Para.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Real_Estate_Regras_DePara.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erro ao baixar regras De/Para.';
+      setExportError(msg);
+    } finally {
+      setIsExporting(false);
+    }
+  }, []);
 
   return (
     <div className="w-full min-h-full bg-[#F4F6F4] px-5 sm:px-7 lg:px-8 py-6 flex flex-col space-y-6 pb-12">
@@ -455,6 +525,17 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
             <span>Atualizar</span>
           </button>
 
+          <button
+            type="button"
+            onClick={handleExportDeparaRules}
+            disabled={isExporting}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#D5DCD2] bg-white hover:bg-[#FAFBF9] text-xs font-bold text-[#1E3A32] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            title="Baixar planilha Excel com todas as regras De/Para e fontes do BigQuery"
+          >
+            <Download className="w-3.5 h-3.5 text-[#315F52]" />
+            <span>Regras De/Para (.xlsx)</span>
+          </button>
+
           {viewMode === 'executive' && (
             <button
               type="button"
@@ -490,8 +571,12 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
           error={excelModelError}
           actCutoffMonth={actCutoffMonth}
           includeOverheadCc={includeOverheadCc}
+          unit={unit}
+          excelSign={excelSign}
           onChangeCutoffMonth={setActCutoffMonth}
           onChangeIncludeOverheadCc={setIncludeOverheadCc}
+          onChangeUnit={setUnit}
+          onChangeExcelSign={setExcelSign}
           onRetry={() => setReloadNonce((n) => n + 1)}
           onExportModelExcel={handleExportModelExcel}
           isExporting={isExporting}
@@ -512,8 +597,15 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
             isLoading={isDashboardLoading}
           />
 
-          <RealEstateBuildingSalesAndPlSection
-            plOpenings={dashboard?.plOpenings || []}
+          <RealEstateBasePlSection
+            data={excelModel}
+            isLoading={isExcelModelLoading}
+            error={excelModelError}
+            unit={unit}
+            excelSign={excelSign}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+            onExportModelExcel={handleExportModelExcel}
+            isExporting={isExporting}
             onSelectPlLeafFilter={handleSelectPlLeafFilter}
           />
 

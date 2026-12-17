@@ -2,7 +2,5 @@
   "name": "Plataforma de Inteligência Financeira | FP&A",
   "description": "Aplicação executiva de FP&A para análise da DRE, Justificativas de desvios, gráficos e Waterfall dinâmicos e exportação de Slides.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }
