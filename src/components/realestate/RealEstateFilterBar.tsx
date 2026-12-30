@@ -14,6 +14,7 @@ interface RealEstateFilterBarProps {
   ) => void;
   onResetFilters: () => void;
   isLoading: boolean;
+  hideTipoSelector?: boolean;
 }
 
 export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
@@ -22,6 +23,7 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
   onChangeFilter,
   onResetFilters,
   isLoading,
+  hideTipoSelector = false,
 }) => {
   const activeChips: Array<{ key: keyof RealEstateFilterState; label: string }> = [];
   if (filters.contrato !== 'ALL') {
@@ -100,26 +102,28 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
               Todos (Jan–Dez)
             </button>
           )}
-          <div className="flex items-center gap-2">
-            <label htmlFor="re-filter-tipo" className="text-[11px] font-bold text-[#52605A]">
-              Cenário (TIPO):
-            </label>
-            <select
-              id="re-filter-tipo"
-              value={filters.tipo}
-              onChange={(e) => onChangeFilter('tipo', e.target.value)}
-              className="h-8 rounded-lg border border-[#315F52] bg-[#315F52] text-white px-2.5 text-xs font-bold outline-none cursor-pointer"
-            >
-              {(options?.tipos && options.tipos.length > 0
-                ? options.tipos
-                : ['ACTUAL 2026', 'Fcst 8+4', 'Budget 2026', 'Actual 2025']
-              ).map((t) => (
-                <option key={t} value={t} className="bg-white text-[#1E3A32]">
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!hideTipoSelector && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="re-filter-tipo" className="text-[11px] font-bold text-[#52605A]">
+                Cenário (TIPO):
+              </label>
+              <select
+                id="re-filter-tipo"
+                value={filters.tipo}
+                onChange={(e) => onChangeFilter('tipo', e.target.value)}
+                className="h-8 rounded-lg border border-[#315F52] bg-[#315F52] text-white px-2.5 text-xs font-bold outline-none cursor-pointer"
+              >
+                {(options?.tipos && options.tipos.length > 0
+                  ? options.tipos
+                  : ['ACTUAL 2026', 'Fcst 8+4', 'Budget 2026', 'Actual 2025']
+                ).map((t) => (
+                  <option key={t} value={t} className="bg-white text-[#1E3A32]">
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {activeChips.length > 0 && (
             <button
@@ -240,8 +244,8 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
         </div>
       </div>
 
-      {/* Linha 2: Fornecedor, TIPO_RE e Busca rápida */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {/* Linha 2: Fornecedor, Classificação FP&A, TIPO_RE e Busca rápida */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label htmlFor="re-filter-fornecedor" className="block text-[11px] font-bold text-[#52605A] mb-1">
             Fornecedor / Locador
@@ -256,6 +260,25 @@ export const RealEstateFilterBar: React.FC<RealEstateFilterBarProps> = ({
             {(options?.suppliers || []).map((sup) => (
               <option key={sup.value} value={sup.value}>
                 {sup.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="re-filter-classificacao" className="block text-[11px] font-bold text-[#52605A] mb-1">
+            Classificação FP&amp;A
+          </label>
+          <select
+            id="re-filter-classificacao"
+            value={filters.classificacao}
+            onChange={(e) => onChangeFilter('classificacao', e.target.value)}
+            className="w-full h-9 rounded-xl border border-[#CCD8C7] bg-[#FAFBF9] hover:bg-white px-3 text-xs font-semibold text-[#1E3A32] outline-none focus:border-[#315F52] focus:bg-white transition-colors"
+          >
+            <option value="ALL">Todas as Classificações</option>
+            {(options?.classifications || []).map((cl) => (
+              <option key={cl.value} value={cl.value}>
+                {cl.label} ({formatBrlCompact(cl.netTotal ?? 0)})
               </option>
             ))}
           </select>

@@ -25,6 +25,7 @@ import { RealEstateContractsStationsSection } from '../../components/realestate/
 import { RealEstateExcelView } from '../../components/realestate/RealEstateExcelView';
 import { DatabaseUpdatingNotice } from '../../components/DatabaseUpdatingNotice';
 import { GCP_CREDENTIALS_UPDATED_EVENT, fetchWithAutoCredSync, syncStoredCredentialsIfNeeded } from '../../utils/gcpCredentialsSync';
+import { formatAnomesSelectionLabel } from '../../utils/anomesRange';
 
 interface RealEstatePageProps {
   onBackToHub: () => void;
@@ -214,6 +215,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
       actCutoffMonth: String(actCutoffMonth),
       includeOverheadCc: String(includeOverheadCc),
     });
+    if (filters.anomes !== 'ALL') params.set('anomes', filters.anomes);
     if (filters.contrato !== 'ALL') params.set('contrato', filters.contrato);
     if (filters.uf !== 'ALL') params.set('uf', filters.uf);
     params.set('ufMode', filters.ufMode);
@@ -229,6 +231,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
   }, [
     actCutoffMonth,
     includeOverheadCc,
+    filters.anomes,
     filters.contrato,
     filters.uf,
     filters.ufMode,
@@ -241,6 +244,50 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
     filters.classificacao,
     debouncedSearch,
   ]);
+
+  const hasActualOnlyFilter = useMemo(
+    () =>
+      filters.contrato !== 'ALL' ||
+      filters.uf !== 'ALL' ||
+      filters.estacao !== 'ALL' ||
+      filters.fornecedor !== 'ALL' ||
+      filters.tipoOperacao !== 'ALL',
+    [
+      filters.contrato,
+      filters.uf,
+      filters.estacao,
+      filters.fornecedor,
+      filters.tipoOperacao,
+    ]
+  );
+
+  const activeFiltersSummary = useMemo(() => {
+    const items: string[] = [];
+    if (filters.anomes !== 'ALL') items.push(`Meses: ${formatAnomesSelectionLabel(filters.anomes)}`);
+    if (filters.contrato !== 'ALL') {
+      items.push(`Contrato: ${filters.contrato === '__EMPTY__' ? 'Sem Contrato' : filters.contrato}`);
+    }
+    if (filters.uf !== 'ALL') items.push(`UF: ${filters.uf}`);
+    if (filters.pais !== 'ALL') items.push(`País: ${filters.pais}`);
+    if (filters.centroCusto !== 'ALL') {
+      items.push(`CC: ${filters.centroCusto === '__EMPTY__' ? 'Sem CC' : filters.centroCusto}`);
+    }
+    if (filters.estacao !== 'ALL') {
+      items.push(`Estação: ${filters.estacao === '__EMPTY__' ? 'Sem Estação' : filters.estacao}`);
+    }
+    if (filters.fornecedor !== 'ALL') {
+      items.push(`Fornecedor: ${filters.fornecedor === '__EMPTY__' ? 'Sem Fornecedor' : filters.fornecedor}`);
+    }
+    if (filters.classificacao !== 'ALL') items.push(`Classif.: ${filters.classificacao}`);
+    if (filters.tipoRe !== 'ALL') {
+      items.push(`TIPO_RE: ${filters.tipoRe === '__EMPTY__' ? 'Sem TIPO_RE' : filters.tipoRe}`);
+    }
+    if (filters.tipoOperacao !== 'ALL') {
+      items.push(`Operação: ${filters.tipoOperacao === '__EMPTY__' ? 'Não Classificado' : filters.tipoOperacao}`);
+    }
+    if (debouncedSearch.trim()) items.push(`Busca: "${debouncedSearch.trim()}"`);
+    return items;
+  }, [filters, debouncedSearch]);
 
   // Dados da Visão Excel / Base P&L (Aba Análise + Aba Base P&L)
   useEffect(() => {
@@ -319,7 +366,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
       rentals_iptu: 'Tax - Other Tax Real Estate',
       fac_manutencao: 'RE Opex - Maintenance',
       fac_limpeza: 'RE Opex - Cleaning',
-      pdd_projetada: 'PDD V.tal',
+      pdd_projetada: 'PDD V.TAL',
       ex_brasil: 'International Connectivity - Real Estate',
       ovh_consultoria: 'Finanças - Consultorias',
       ovh_bpo: 'BPO',
@@ -330,6 +377,26 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
       setFilters((prev) => ({
         ...prev,
         classificacao: prev.classificacao === targetClassif ? 'ALL' : targetClassif,
+      }));
+      return;
+    }
+    if (leafKey === 'rentals_adm') {
+      setFilters((prev) => ({
+        ...prev,
+        tipoOperacao: prev.tipoOperacao === 'PREDIO ADM' ? 'ALL' : 'PREDIO ADM',
+      }));
+      return;
+    }
+    const tipoReMap: Record<string, string> = {
+      rentals_comodato: 'Locação Imoveis - Comodato',
+      util_agua: 'Água',
+      util_comodato: 'Água - Comodato',
+    };
+    const targetTipoRe = tipoReMap[leafKey];
+    if (targetTipoRe) {
+      setFilters((prev) => ({
+        ...prev,
+        tipoRe: prev.tipoRe === targetTipoRe ? 'ALL' : targetTipoRe,
       }));
     }
   }, []);
@@ -394,6 +461,7 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
             actCutoffMonth,
             includeOverheadCc,
             excelSign: signFlag,
+            anomes: filters.anomes !== 'ALL' ? filters.anomes : undefined,
             contrato: filters.contrato !== 'ALL' ? filters.contrato : undefined,
             uf: filters.uf !== 'ALL' ? filters.uf : undefined,
             ufMode: filters.ufMode,
@@ -564,6 +632,15 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
         />
       )}
 
+      <RealEstateFilterBar
+        filters={filters}
+        options={filterOptions}
+        onChangeFilter={handleChangeFilter}
+        onResetFilters={handleResetFilters}
+        isLoading={isDashboardLoading || isExcelModelLoading}
+        hideTipoSelector={viewMode === 'excel'}
+      />
+
       {viewMode === 'excel' ? (
         <RealEstateExcelView
           data={excelModel}
@@ -580,17 +657,12 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
           onRetry={() => setReloadNonce((n) => n + 1)}
           onExportModelExcel={handleExportModelExcel}
           isExporting={isExporting}
+          selectedAnomes={filters.anomes}
+          hasActualOnlyFilter={hasActualOnlyFilter}
+          activeFiltersSummary={activeFiltersSummary}
         />
       ) : (
         <>
-          <RealEstateFilterBar
-            filters={filters}
-            options={filterOptions}
-            onChangeFilter={handleChangeFilter}
-            onResetFilters={handleResetFilters}
-            isLoading={isDashboardLoading}
-          />
-
           <RealEstateKpiStrip
             summary={dashboard?.summary || null}
             scenarioSummary={dashboard?.scenarioSummary || null}
@@ -607,6 +679,10 @@ export const RealEstatePage: React.FC<RealEstatePageProps> = ({ onBackToHub }) =
             onExportModelExcel={handleExportModelExcel}
             isExporting={isExporting}
             onSelectPlLeafFilter={handleSelectPlLeafFilter}
+            selectedAnomes={filters.anomes}
+            selectedTipo={filters.tipo}
+            hasActualOnlyFilter={hasActualOnlyFilter}
+            activeFiltersSummary={activeFiltersSummary}
           />
 
           <RealEstateMonthlyChart

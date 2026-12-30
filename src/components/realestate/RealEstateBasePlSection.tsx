@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -8,6 +8,7 @@ import {
 import { RealEstateExcelModelData, RealEstatePlRow } from '../../types/realEstate';
 import { formatAnomesLabel, formatExcelNumber } from './realEstateFormatters';
 import { DatabaseUpdatingNotice } from '../DatabaseUpdatingNotice';
+import { parseAnomesMonthNums } from '../../utils/anomesRange';
 
 export type PlBlockFocus = 'all' | 'bgt' | 'fct' | 'fct102' | 'act_fct' | 'totals';
 
@@ -43,6 +44,10 @@ interface RealEstateBasePlSectionProps {
   onExportModelExcel?: (excelSign: boolean) => void;
   isExporting?: boolean;
   onSelectPlLeafFilter?: (leafKey: string) => void;
+  selectedAnomes?: string;
+  selectedTipo?: string;
+  hasActualOnlyFilter?: boolean;
+  activeFiltersSummary?: string[];
 }
 
 export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = ({
@@ -55,9 +60,37 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
   onExportModelExcel,
   isExporting = false,
   onSelectPlLeafFilter,
+  selectedAnomes = 'ALL',
+  selectedTipo = 'ACTUAL 2026',
+  hasActualOnlyFilter = false,
+  activeFiltersSummary = [],
 }) => {
   const [blockFocus, setBlockFocus] = useState<PlBlockFocus>('all');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const prevActualOnlyRef = useRef<boolean>(false);
+  const prevTipoRef = useRef<string>(selectedTipo);
+
+  useEffect(() => {
+    if (hasActualOnlyFilter && !prevActualOnlyRef.current) {
+      setBlockFocus('act_fct');
+    } else if (!hasActualOnlyFilter && prevActualOnlyRef.current) {
+      setBlockFocus('all');
+    }
+    prevActualOnlyRef.current = hasActualOnlyFilter;
+  }, [hasActualOnlyFilter]);
+
+  useEffect(() => {
+    if (selectedTipo !== prevTipoRef.current) {
+      const upper = selectedTipo.trim().toUpperCase();
+      if (!hasActualOnlyFilter) {
+        if (upper === 'BUDGET 2026') setBlockFocus('bgt');
+        else if (upper === 'FCST 8+4') setBlockFocus('fct');
+        else if (upper === 'FCST 10+2 BANCO') setBlockFocus('fct102');
+        else setBlockFocus('all');
+      }
+      prevTipoRef.current = selectedTipo;
+    }
+  }, [selectedTipo, hasActualOnlyFilter]);
 
   const toggleGroup = (groupId: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
@@ -73,6 +106,17 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
     return hidden;
   }, [collapsedGroups]);
 
+  const visibleMonthIndices = useMemo(() => {
+    const monthNums = parseAnomesMonthNums(selectedAnomes);
+    if (monthNums.length === 0 || monthNums.length === 12) {
+      return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    }
+    return monthNums.map((m) => m - 1);
+  }, [selectedAnomes]);
+
+  const isMonthSubset = visibleMonthIndices.length < 12;
+  const periodTotalLabel = isMonthSubset ? 'Período' : 'FY 26';
+
   const fmtPl = (v: number) => formatExcelNumber(v, { unit, decimals: 1, excelSign });
 
   const showBgt = blockFocus === 'all' || blockFocus === 'bgt';
@@ -82,11 +126,19 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
   const showTotals = blockFocus === 'all' || blockFocus === 'totals';
 
   return (
-    <section className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-4 sm:p-5 flex flex-col gap-4">
+    <section className="bg-white rounded-2xl border border-[#D5DCD2] shadow-xs p-4 sm:p-5 flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
-          Base P&amp;L · Real Estate 2026 ({unit === 'mi' ? 'R$ Milhões' : 'R$ Completo'})
-        </h2>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="text-base font-extrabold text-[#1E3A32] tracking-tight">
+            Base P&amp;L · Real Estate 2026 ({unit === 'mi' ? 'R$ Milhões' : 'R$ Completo'})
+          </h2>
+          {isLoading && data && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#315F52] bg-[#EBF2EE] border border-[#C6DCD0] rounded-lg px-2 py-0.5 whitespace-nowrap">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              <span>Aplicando filtros...</span>
+            </span>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex flex-wrap rounded-xl bg-[#F3F6F3] p-1 border border-[#D5DCD2] gap-1">
@@ -133,6 +185,20 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
         </div>
       </div>
 
+      {activeFiltersSummary.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F6F9F7] border border-[#DCE5DE] text-[11px] text-[#315F52]">
+          <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+            <span className="font-extrabold text-[#1E3A32]">Filtros aplicados na tabela:</span>
+            <span>{activeFiltersSummary.join(' · ')}</span>
+          </div>
+          {hasActualOnlyFilter && (
+            <span className="text-[10px] font-semibold text-[#52605A]">
+              Obs.: BGT e Forecasts corporativos não têm abertura por Contrato/UF/Estação/Fornecedor na base (valores em ACT + FCT).
+            </span>
+          )}
+        </div>
+      )}
+
       {error && <DatabaseUpdatingNotice compact errorMessage={error} onRetry={onRetry} />}
 
       {isLoading && !data ? (
@@ -141,7 +207,11 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
           <div className="h-80 bg-[#F3F6F3] rounded-xl" />
         </div>
       ) : !data ? null : (
-        <div className="overflow-x-auto border border-[#D5DCD2] rounded-xl">
+        <div
+          className={`overflow-x-auto border border-[#D5DCD2] rounded-xl transition-opacity ${
+            isLoading ? 'opacity-60' : 'opacity-100'
+          }`}
+        >
           <table className="w-full text-[11px] border-collapse">
             <thead>
               {/* Linha 1 do cabeçalho: Grupos (BGT 26 | FCT 8+4 | FCST 10+2 | ACT + FCT | YTD | FY) */}
@@ -155,7 +225,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
 
                 {showBgt && (
                   <th
-                    colSpan={13}
+                    colSpan={visibleMonthIndices.length + 1}
                     className="py-1.5 px-2 text-center bg-[#315F52] border-r border-[#467768]"
                   >
                     BGT 26 (Budget 2026)
@@ -163,7 +233,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
                 )}
                 {showFct && (
                   <th
-                    colSpan={13}
+                    colSpan={visibleMonthIndices.length + 1}
                     className="py-1.5 px-2 text-center bg-[#3D6F61] border-r border-[#558A7B]"
                   >
                     FCT 8+4 (Forecast 8+4)
@@ -171,7 +241,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
                 )}
                 {showFct102 && (
                   <th
-                    colSpan={13}
+                    colSpan={visibleMonthIndices.length + 1}
                     className="py-1.5 px-2 text-center bg-[#2E5B4E] border-r border-[#467768]"
                   >
                     FCST 10+2
@@ -179,7 +249,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
                 )}
                 {showActFct && (
                   <th
-                    colSpan={13}
+                    colSpan={visibleMonthIndices.length + 1}
                     className="py-1.5 px-2 text-center bg-[#1E3A32] border-r border-[#467768]"
                   >
                     ACT + FCT (Realizado 1–{data.actCutoffMonth} + FCT {data.actCutoffMonth + 1}–12)
@@ -194,7 +264,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
                       YTD (Meses 1–{data.actCutoffMonth})
                     </th>
                     <th colSpan={3} className="py-1.5 px-2 text-center bg-[#274D42]">
-                      FY 2026 (Ano Completo)
+                      {isMonthSubset ? 'Período Selecionado' : 'FY 2026 (Ano Completo)'}
                     </th>
                   </>
                 )}
@@ -204,46 +274,56 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
               <tr className="bg-[#356658] text-white/95 font-bold text-[10px]">
                 {showBgt && (
                   <>
-                    {data.months.map((m) => (
-                      <th key={`bgt-h-${m}`} className="py-1.5 px-2 text-right whitespace-nowrap">
-                        {formatAnomesLabel(m)}
-                      </th>
-                    ))}
+                    {visibleMonthIndices.map((idx) => {
+                      const m = data.months[idx];
+                      return (
+                        <th key={`bgt-h-${m}`} className="py-1.5 px-2 text-right whitespace-nowrap">
+                          {formatAnomesLabel(m)}
+                        </th>
+                      );
+                    })}
                     <th className="py-1.5 px-2 text-right bg-[#274D42] border-r border-[#467768] whitespace-nowrap">
-                      FY 26
+                      {periodTotalLabel}
                     </th>
                   </>
                 )}
 
                 {showFct && (
                   <>
-                    {data.months.map((m) => (
-                      <th key={`fct-h-${m}`} className="py-1.5 px-2 text-right whitespace-nowrap">
-                        {formatAnomesLabel(m)}
-                      </th>
-                    ))}
+                    {visibleMonthIndices.map((idx) => {
+                      const m = data.months[idx];
+                      return (
+                        <th key={`fct-h-${m}`} className="py-1.5 px-2 text-right whitespace-nowrap">
+                          {formatAnomesLabel(m)}
+                        </th>
+                      );
+                    })}
                     <th className="py-1.5 px-2 text-right bg-[#315F52] border-r border-[#558A7B] whitespace-nowrap">
-                      FY 26
+                      {periodTotalLabel}
                     </th>
                   </>
                 )}
 
                 {showFct102 && (
                   <>
-                    {data.months.map((m) => (
-                      <th key={`fct102-h-${m}`} className="py-1.5 px-2 text-right whitespace-nowrap">
-                        {formatAnomesLabel(m)}
-                      </th>
-                    ))}
+                    {visibleMonthIndices.map((idx) => {
+                      const m = data.months[idx];
+                      return (
+                        <th key={`fct102-h-${m}`} className="py-1.5 px-2 text-right whitespace-nowrap">
+                          {formatAnomesLabel(m)}
+                        </th>
+                      );
+                    })}
                     <th className="py-1.5 px-2 text-right bg-[#274D42] border-r border-[#467768] whitespace-nowrap">
-                      FY 26
+                      {periodTotalLabel}
                     </th>
                   </>
                 )}
 
                 {showActFct && (
                   <>
-                    {data.months.map((m, idx) => {
+                    {visibleMonthIndices.map((idx) => {
+                      const m = data.months[idx];
                       const isMPlusFct = idx >= data.actCutoffMonth;
                       return (
                         <th
@@ -263,7 +343,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
                       );
                     })}
                     <th className="py-1.5 px-2 text-right bg-[#1E3A32] border-r border-[#467768] whitespace-nowrap">
-                      FY 26
+                      {periodTotalLabel}
                     </th>
                   </>
                 )}
@@ -275,9 +355,15 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
                     <th className="py-1.5 px-2 text-right border-r border-[#467768] whitespace-nowrap">
                       ACT vs FCT
                     </th>
-                    <th className="py-1.5 px-2 text-right whitespace-nowrap">FY vs ACT25</th>
-                    <th className="py-1.5 px-2 text-right whitespace-nowrap">FY vs BGT</th>
-                    <th className="py-1.5 px-2 text-right whitespace-nowrap">FY vs FCT</th>
+                    <th className="py-1.5 px-2 text-right whitespace-nowrap">
+                      {isMonthSubset ? 'Per. vs ACT25' : 'FY vs ACT25'}
+                    </th>
+                    <th className="py-1.5 px-2 text-right whitespace-nowrap">
+                      {isMonthSubset ? 'Per. vs BGT' : 'FY vs BGT'}
+                    </th>
+                    <th className="py-1.5 px-2 text-right whitespace-nowrap">
+                      {isMonthSubset ? 'Per. vs FCT' : 'FY vs FCT'}
+                    </th>
                   </>
                 )}
               </tr>
@@ -341,12 +427,12 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
 
                       {showBgt && (
                         <>
-                          {row.bgt.map((val, i) => (
+                          {visibleMonthIndices.map((i) => (
                             <td
                               key={`${row.id}-bgt-${i}`}
                               className="py-2 px-2 text-right tabular-nums whitespace-nowrap"
                             >
-                              {fmtPl(val)}
+                              {fmtPl(row.bgt[i] ?? 0)}
                             </td>
                           ))}
                           <td className="py-2 px-2 text-right tabular-nums font-extrabold border-r border-[#D5DCD2] whitespace-nowrap">
@@ -357,12 +443,12 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
 
                       {showFct && (
                         <>
-                          {row.fct.map((val, i) => (
+                          {visibleMonthIndices.map((i) => (
                             <td
                               key={`${row.id}-fct-${i}`}
                               className="py-2 px-2 text-right tabular-nums whitespace-nowrap"
                             >
-                              {fmtPl(val)}
+                              {fmtPl(row.fct[i] ?? 0)}
                             </td>
                           ))}
                           <td className="py-2 px-2 text-right tabular-nums font-extrabold border-r border-[#D5DCD2] whitespace-nowrap">
@@ -373,12 +459,12 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
 
                       {showFct102 && (
                         <>
-                          {(row.fct102 ?? data.months.map(() => 0)).map((val, i) => (
+                          {visibleMonthIndices.map((i) => (
                             <td
                               key={`${row.id}-fct102-${i}`}
                               className="py-2 px-2 text-right tabular-nums whitespace-nowrap"
                             >
-                              {fmtPl(val)}
+                              {fmtPl((row.fct102 ?? [])[i] ?? 0)}
                             </td>
                           ))}
                           <td className="py-2 px-2 text-right tabular-nums font-extrabold border-r border-[#D5DCD2] whitespace-nowrap">
@@ -389,7 +475,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
 
                       {showActFct && (
                         <>
-                          {row.actFct.map((val, i) => {
+                          {visibleMonthIndices.map((i) => {
                             const isFctMonth = i >= data.actCutoffMonth;
                             return (
                               <td
@@ -398,7 +484,7 @@ export const RealEstateBasePlSection: React.FC<RealEstateBasePlSectionProps> = (
                                   isFctMonth ? 'bg-rose-50/70' : ''
                                 }`}
                               >
-                                {fmtPl(val)}
+                                {fmtPl(row.actFct[i] ?? 0)}
                               </td>
                             );
                           })}

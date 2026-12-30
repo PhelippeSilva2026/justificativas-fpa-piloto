@@ -57,6 +57,22 @@ import {
   type LegalFilterParams,
 } from './server/legalAnalytics';
 import {
+  appendLtvUploadChunk,
+  deleteLtvFileSlot,
+  exportLtvCommissionExcelBuffer,
+  finalizeLtvChunkUpload,
+  getLtvSheetPreview,
+  getLtvState,
+  importLtvFileBuffer,
+  isValidLtvSlot,
+  isValidUploadId,
+} from './server/ltvAnalytics';
+import {
+  exportLtvExecutiveExcelBuffer,
+  getLtvExecutiveDashboard,
+  syncComissaoResumoCsvToGcs,
+} from './server/ltvGcpDashboard';
+import {
   exportPlanFinExcelBuffer,
   getPlanFinDashboardData,
   getPlanFinFilterOptions,
@@ -3019,6 +3035,264 @@ app.post('/api/rh/export-excel', async (req: Request, res: Response) => {
     });
   }
 });
+
+// =========================================================================
+// MÓDULO LTV (LIFE TIME VALUE) — UPLOAD & ANÁLISE (CAC + CUSTO DE SERVIR)
+// =========================================================================
+
+app.get('/api/ltv/state', (_req: Request, res: Response) => {
+  try {
+    const data = getLtvState();
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    console.error('[LTV State] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Erro ao carregar estado do módulo LTV.',
+    });
+  }
+});
+
+app.post(
+  '/api/ltv/upload-chunk',
+  express.raw({ type: 'application/octet-stream', limit: '8mb' }),
+  (req: Request, res: Response) => {
+    try {
+      const uploadId =
+        typeof req.query.uploadId === 'string'
+          ? req.query.uploadId.trim()
+          : String(req.headers['x-upload-id'] || '').trim();
+      const chunkIndexRaw =
+        typeof req.query.chunkIndex === 'string'
+          ? req.query.chunkIndex
+          : String(req.headers['x-chunk-index'] || '');
+      const chunkIndex = Number(chunkIndexRaw);
+      const slotRaw =
+        typeof req.query.slot === 'string'
+          ? req.query.slot.trim()
+          : String(req.headers['x-ltv-slot'] || '').trim();
+
+      if (!isValidLtvSlot(slotRaw)) {
+        return res.status(400).json({ success: false, message: 'Slot de arquivo LTV inválido.' });
+      }
+      if (!isValidUploadId(uploadId)) {
+        return res.status(400).json({ success: false, message: 'Identificador de upload inválido.' });
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ success: false, message: 'Parte do arquivo vazia ou inválida.' });
+      }
+
+      const result = appendLtvUploadChunk(uploadId, chunkIndex, req.body);
+      return res.json({ success: true, ...result });
+    } catch (error: unknown) {
+      console.error('[LTV Upload Chunk] Erro:', error);
+      return res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : 'Falha ao receber parte do arquivo.',
+      });
+    }
+  }
+);
+
+app.post('/api/ltv/upload-complete', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as {
+      slot?: unknown;
+      uploadId?: unknown;
+      fileName?: unknown;
+      totalChunks?: unknown;
+    };
+    const slotRaw = typeof body.slot === 'string' ? body.slot.trim() : '';
+    const uploadId = typeof body.uploadId === 'string' ? body.uploadId.trim() : '';
+    const fileName =
+      typeof body.fileName === 'string' && body.fileName.trim()
+        ? body.fileName.trim()
+        : `${slotRaw}.csv`;
+    const totalChunks = Number(body.totalChunks);
+
+    if (!isValidLtvSlot(slotRaw)) {
+      return res.status(400).json({ success: false, message: 'Slot de arquivo LTV inválido.' });
+    }
+    if (!isValidUploadId(uploadId)) {
+      return res.status(400).json({ success: false, message: 'Identificador de upload inválido.' });
+    }
+    if (!Number.isInteger(totalChunks) || totalChunks <= 0) {
+      return res.status(400).json({ success: false, message: 'Quantidade de partes inválida.' });
+    }
+
+    const data = await finalizeLtvChunkUpload(slotRaw, uploadId, fileName, totalChunks);
+    if (slotRaw === 'comissao' && fileName.toLowerCase().endsWith('.csv')) {
+      try {
+        const storage = getStorageClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+        const csvPath = path.resolve(process.cwd(), 'server', 'data', 'ltv', 'comissao.csv');
+        const sync = await syncComissaoResumoCsvToGcs(csvPath, storage);
+        console.log('[LTV GCS Sync] tb_comissao_resumo.csv:', sync);
+      } catch (syncErr) {
+        console.warn('[LTV GCS Sync] Falha não bloqueante ao atualizar bucket:', syncErr);
+      }
+    }
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    console.error('[LTV Upload Complete] Erro:', error);
+    return res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Falha ao finalizar processamento do arquivo.',
+    });
+  }
+});
+
+app.post('/api/ltv/upload', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as {
+      slot?: unknown;
+      fileName?: unknown;
+      base64?: unknown;
+    };
+    const slotRaw = typeof body.slot === 'string' ? body.slot.trim() : '';
+    if (!isValidLtvSlot(slotRaw)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Slot de arquivo LTV inválido.',
+      });
+    }
+    const fileName =
+      typeof body.fileName === 'string' && body.fileName.trim()
+        ? body.fileName.trim()
+        : `${slotRaw}.xlsx`;
+    const base64 = typeof body.base64 === 'string' ? body.base64.trim() : '';
+    if (!base64) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nenhum conteúdo de arquivo recebido.',
+      });
+    }
+    const cleanB64 = base64.includes(',') ? base64.split(',').pop() || '' : base64;
+    const buffer = Buffer.from(cleanB64, 'base64');
+    if (buffer.length > 36 * 1024 * 1024) {
+      return res.status(413).json({
+        success: false,
+        message: 'Arquivo acima do limite permitido (36 MB).',
+      });
+    }
+    const data = await importLtvFileBuffer(slotRaw, buffer, fileName);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    console.error('[LTV Upload] Erro:', error);
+    return res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Falha ao processar arquivo enviado.',
+    });
+  }
+});
+
+app.delete('/api/ltv/files/:slot', (req: Request, res: Response) => {
+  try {
+    const slotRaw = String(req.params.slot || '').trim();
+    if (!isValidLtvSlot(slotRaw)) {
+      return res.status(400).json({ success: false, message: 'Slot de arquivo LTV inválido.' });
+    }
+    const data = deleteLtvFileSlot(slotRaw);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    console.error('[LTV Delete] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Erro ao remover arquivo.',
+    });
+  }
+});
+
+app.get('/api/ltv/preview', async (req: Request, res: Response) => {
+  try {
+    const slotRaw = typeof req.query.slot === 'string' ? req.query.slot.trim() : '';
+    if (!isValidLtvSlot(slotRaw)) {
+      return res.status(400).json({ success: false, message: 'Slot de arquivo LTV inválido.' });
+    }
+    const sheetName = typeof req.query.sheet === 'string' ? req.query.sheet : undefined;
+    const offset = Number(req.query.offset || 0);
+    const limit = Number(req.query.limit || 80);
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const data = await getLtvSheetPreview(slotRaw, sheetName, { offset, limit, search });
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    console.error('[LTV Preview] Erro:', error);
+    return res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Erro ao visualizar aba do arquivo.',
+    });
+  }
+});
+
+app.get('/api/ltv/dashboard', async (req: Request, res: Response) => {
+  try {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const data = await getLtvExecutiveDashboard(bigquery, refresh);
+    return res.json({ success: true, data });
+  } catch (error: unknown) {
+    const formatted = formatBigQueryError(error, 'vtal-fpea-prd');
+    console.error('[LTV Dashboard] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message: formatted.message || 'Erro ao carregar visão executiva LTV em tempo real.',
+    });
+  }
+});
+
+app.post('/api/ltv/export-executive-excel', async (_req: Request, res: Response) => {
+  try {
+    const bigquery = getBigQueryClient({ projectId: 'vtal-fpea-prd', credentials: defaultCredentials });
+    const buffer = await exportLtvExecutiveExcelBuffer(bigquery);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="Life_Time_Value_2026.xlsx"');
+    return res.send(buffer);
+  } catch (error: unknown) {
+    console.error('[LTV Export Executive Excel] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Erro ao exportar Excel executivo LTV.',
+    });
+  }
+});
+
+app.post('/api/ltv/export-excel', async (_req: Request, res: Response) => {
+  try {
+    const buffer = await exportLtvCommissionExcelBuffer();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="LTV_Comissao_Consolidada.xlsx"');
+    return res.send(buffer);
+  } catch (error: unknown) {
+    console.error('[LTV Export Excel] Erro:', error);
+    return res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Erro ao exportar planilha LTV.',
+    });
+  }
+});
+
+// Garante resposta JSON (nunca HTML) para erros de payload nas rotas /api/ltv
+app.use(
+  '/api/ltv',
+  (err: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
+    const status =
+      typeof err === 'object' && err !== null && 'status' in err && typeof err.status === 'number'
+        ? err.status
+        : 400;
+    const message =
+      status === 413
+        ? 'Parte do arquivo acima do limite permitido pelo servidor.'
+        : err instanceof Error
+          ? err.message
+          : 'Erro ao processar requisição do módulo LTV.';
+    return res.status(status).json({ success: false, message });
+  }
+);
 
 function parsePlanFinFiltersFromSource(source: Record<string, unknown>): PlanFinFilterParams {
   const str = (val: unknown) => (typeof val === 'string' && val.trim() ? val.trim() : undefined);

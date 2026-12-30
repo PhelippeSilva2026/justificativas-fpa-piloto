@@ -33,6 +33,9 @@ interface RealEstateExcelViewProps {
   onRetry: () => void;
   onExportModelExcel: (excelSign: boolean) => void;
   isExporting: boolean;
+  selectedAnomes?: string;
+  hasActualOnlyFilter?: boolean;
+  activeFiltersSummary?: string[];
 }
 
 type ExcelSubTab = 'base_pl' | 'analise';
@@ -275,6 +278,9 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
   onRetry,
   onExportModelExcel,
   isExporting,
+  selectedAnomes = 'ALL',
+  hasActualOnlyFilter = false,
+  activeFiltersSummary = [],
 }) => {
   const [subTab, setSubTab] = useState<ExcelSubTab>('base_pl');
   const [localUnit, setLocalUnit] = useState<'mi' | 'full'>('mi');
@@ -436,6 +442,9 @@ export const RealEstateExcelView: React.FC<RealEstateExcelViewProps> = ({
           unit={unit}
           excelSign={excelSign}
           onRetry={onRetry}
+          selectedAnomes={selectedAnomes}
+          hasActualOnlyFilter={hasActualOnlyFilter}
+          activeFiltersSummary={activeFiltersSummary}
         />
       ) : isLoading && !data ? (
         <div className="bg-white rounded-2xl border border-[#D5DCD2] p-8 space-y-4 animate-pulse">

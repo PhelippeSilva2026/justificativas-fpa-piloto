@@ -17,6 +17,7 @@ const MarketingPage = lazy(() => import('../pages/Marketing'));
 const B2BPage = lazy(() => import('../pages/B2B'));
 const IFRS16Page = lazy(() => import('../pages/IFRS16'));
 const RhPage = lazy(() => import('../pages/RH'));
+const LtvPage = lazy(() => import('../pages/LTV'));
 const CentralPlanoFimPage = lazy(() => import('../pages/CentralPlanoFim'));
 const AdminAccessPage = lazy(() => import('../pages/AdminAccess'));
 
@@ -70,6 +71,7 @@ export const PlatformPageRouter: React.FC<PlatformPageRouterProps> = ({
           {activePage === 'b2b' && <B2BPage onBackToHub={onBackToHub} />}
           {activePage === 'ifrs16' && <IFRS16Page onBackToHub={onBackToHub} />}
           {activePage === 'rh' && <RhPage onBackToHub={onBackToHub} />}
+          {activePage === 'ltv' && <LtvPage onBackToHub={onBackToHub} />}
           {activePage === 'central-plano-fim' && <CentralPlanoFimPage onBackToHub={onBackToHub} />}
           {activePage === 'admin-acessos' && <AdminAccessPage onBackToHub={onBackToHub} />}
         </Suspense>

@@ -12,6 +12,7 @@ export type PlatformPageId =
   | 'b2b'
   | 'ifrs16'
   | 'rh'
+  | 'ltv'
   | 'central-plano-fim'
   | 'admin-acessos';
 
@@ -35,6 +36,7 @@ export interface FinancialModuleConfig {
     | 'Briefcase'
     | 'Landmark'
     | 'Users'
+    | 'TrendingUp'
     | 'ShieldCheck';
 }
 
@@ -116,6 +118,12 @@ export const FINANCIAL_MODULES: FinancialModuleConfig[] = [
     title: 'Marketing',
     description: 'Campanhas, mídia, fornecedores e retorno dos investimentos.',
     iconName: 'Megaphone',
+  },
+  {
+    id: 'ltv',
+    title: 'Life Time Value',
+    description: 'CAC (Comissão, Mídia digital, Marketing e Brand) e Custo de Servir.',
+    iconName: 'TrendingUp',
   },
   {
     id: 'admin-acessos',

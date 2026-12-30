@@ -13,6 +13,7 @@ import {
   Briefcase,
   Landmark,
   Users,
+  TrendingUp,
   ShieldCheck,
 } from 'lucide-react';
 import { FinancialModuleConfig } from '../../config/modules';
@@ -31,6 +32,7 @@ const ICON_MAP: Record<FinancialModuleConfig['iconName'], React.ComponentType<{ 
   Briefcase,
   Landmark,
   Users,
+  TrendingUp,
   ShieldCheck,
 };
 

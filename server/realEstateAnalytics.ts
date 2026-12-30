@@ -2,7 +2,7 @@ import { BigQuery } from '@google-cloud/bigquery';
 import * as XLSX from 'xlsx';
 import { buildFastXlsxBuffer, queryBigQueryFast } from './excelExport';
 import { fixMojibake } from './energyAnalytics';
-import { parseAnomesList } from './anomesUtils';
+import { parseAnomesList, parseMonthNums } from './anomesUtils';
 
 const DRE_FINAL_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL`';
 const DRE_EXEC_TABLE = '`vtal-fpea-prd.419556.DRE_FINAL_EXECUTIVA`';
@@ -286,7 +286,7 @@ function buildRealEstateDimensionConditions(
   }
 
   if (filters.classificacao && filters.classificacao !== 'ALL') {
-    conditions.push('TRIM(CLASSIFICACAO_FPA) = @classificacao');
+    conditions.push('UPPER(TRIM(CLASSIFICACAO_FPA)) = UPPER(@classificacao)');
     params.classificacao = filters.classificacao.trim();
   }
 
@@ -298,8 +298,19 @@ function buildRealEstateDimensionConditions(
       OR LOWER(COALESCE(DENOMINACAO_CENTRO_DE_CUSTO, '')) LIKE @searchLike
       OR LOWER(COALESCE(nome_fornecedor, '')) LIKE @searchLike
       OR LOWER(COALESCE(ESTACAO_CIDADE, '')) LIKE @searchLike
+      OR LOWER(COALESCE(ESTACAO_UF, '')) LIKE @searchLike
+      OR LOWER(COALESCE(ESTACAO_TIPO_CONTRATO, '')) LIKE @searchLike
+      OR LOWER(COALESCE(ESTACAO_TIPO_OPERACAO, '')) LIKE @searchLike
+      OR LOWER(COALESCE(ESTACAO_GESTOR_CTTO, '')) LIKE @searchLike
+      OR LOWER(COALESCE(ESTACAO_LOCADOR_RESPONSAVEL, '')) LIKE @searchLike
+      OR LOWER(COALESCE(Pais, '')) LIKE @searchLike
       OR LOWER(COALESCE(CLASSIFICACAO_FPA, '')) LIKE @searchLike
       OR LOWER(COALESCE(TIPO_RE, '')) LIKE @searchLike
+      OR LOWER(COALESCE(conta_do_razao, '')) LIKE @searchLike
+      OR LOWER(COALESCE(CONTA, '')) LIKE @searchLike
+      OR LOWER(COALESCE(DESCRICAO_CONTA_CONTABIL, '')) LIKE @searchLike
+      OR LOWER(COALESCE(CONTA_CONTABIL_DESCRICAO, '')) LIKE @searchLike
+      OR LOWER(COALESCE(atribuicao, '')) LIKE @searchLike
       OR LOWER(COALESCE(n_documento, '')) LIKE @searchLike
       OR LOWER(COALESCE(texto, '')) LIKE @searchLike
     )`);
@@ -386,7 +397,7 @@ function buildRealEstateExecDimensionConditions(filters: RealEstateFilterParams)
   }
 
   if (filters.classificacao && filters.classificacao !== 'ALL') {
-    conditions.push('TRIM(CLASSIFICACAO_FPA) = @classificacao');
+    conditions.push('UPPER(TRIM(CLASSIFICACAO_FPA)) = UPPER(@classificacao)');
     params.classificacao = filters.classificacao.trim();
   }
 
@@ -590,7 +601,23 @@ export async function getRealEstateFilterOptions(bigquery: BigQuery, tipo = 'ACT
               COUNT(*) AS rows_count,
               SUM(valor) AS net_total
        FROM ${DRE_FINAL_TABLE}
-       WHERE ${baseWhere} AND NULLIF(TRIM(CLASSIFICACAO_FPA), '') IS NOT NULL
+       WHERE UPPER(TRIM(TIPO)) = UPPER(@tipo)
+         AND (
+           UPPER(TRIM(AREA)) = 'REAL ESTATE'
+           OR (
+             TRIM(centro_custo) = 'BR01932625'
+             AND UPPER(TRIM(CLASSIFICACAO_FPA)) IN (
+               'FINANÇAS - CONSULTORIAS',
+               'BPO',
+               'FINANÇAS - VIAGENS',
+               'FINANÇAS - SEGUROS',
+               'FINANÇAS - OTHER',
+               'TAX - OTHER TAX EXPENSES',
+               'PDD V.TAL'
+             )
+           )
+         )
+         AND NULLIF(TRIM(CLASSIFICACAO_FPA), '') IS NOT NULL
        GROUP BY 1
        ORDER BY ABS(SUM(valor)) DESC`,
       params
@@ -1717,10 +1744,27 @@ export async function getRealEstateExcelModelData(
   const ufExpr = activeFilters.ufMode === 'registered' ? UF_REGISTERED_EXPR : UF_CONSOLIDATED_EXPR;
   const dim = buildRealEstateDimensionConditions(activeFilters, ufExpr);
   const execDim = buildRealEstateExecDimensionConditions(activeFilters);
+  const selectedMonths = parseMonthNums(activeFilters.anomes);
 
-  const filterKeyPart =
-    dim.conditions.length > 0 ? `:${JSON.stringify(dim.params)}:${activeFilters.ufMode || 'consolidated'}` : '';
-  const cacheKey = `${cutoff}:${includeOverheadCc ? 'withCC' : 'areaOnly'}${filterKeyPart}`;
+  const cacheKey = JSON.stringify({
+    cutoff,
+    includeOverheadCc,
+    selectedMonths,
+    filters: {
+      anomes: activeFilters.anomes || 'ALL',
+      contrato: activeFilters.contrato || 'ALL',
+      uf: activeFilters.uf || 'ALL',
+      ufMode: activeFilters.ufMode || 'consolidated',
+      centroCusto: activeFilters.centroCusto || 'ALL',
+      estacao: activeFilters.estacao || 'ALL',
+      fornecedor: activeFilters.fornecedor || 'ALL',
+      pais: activeFilters.pais || 'ALL',
+      tipoOperacao: activeFilters.tipoOperacao || 'ALL',
+      tipoRe: activeFilters.tipoRe || 'ALL',
+      classificacao: activeFilters.classificacao || 'ALL',
+      search: activeFilters.search?.trim() || '',
+    },
+  });
   const now = Date.now();
   const cached = excelModelCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -1747,12 +1791,19 @@ export async function getRealEstateExcelModelData(
 
   const leafSqlExpr = PL_LEAF_DRE_FINAL_EXPR;
 
+  const dreParams: Record<string, unknown> = { ...dim.params };
   const dreWhereConditions = [
     scopeWhere,
     "UPPER(TRIM(TIPO)) IN ('BUDGET 2026', 'FCST 8+4', 'ACTUAL 2026', 'ACTUAL 2025')",
     "NULLIF(TRIM(anomes), '') IS NOT NULL",
     ...dim.conditions,
   ];
+  if (selectedMonths.length > 0 && selectedMonths.length < 12) {
+    dreWhereConditions.push(
+      "SAFE_CAST(SPLIT(TRIM(anomes), '/')[SAFE_OFFSET(1)] AS INT64) IN UNNEST(@selectedMonths)"
+    );
+    dreParams.selectedMonths = selectedMonths;
+  }
 
   const sql = `
     SELECT
@@ -1770,12 +1821,19 @@ export async function getRealEstateExcelModelData(
     GROUP BY 1, 2, 3
   `;
 
+  const execParams: Record<string, unknown> = { ...execDim.params };
   const execWhereConditions = [
     scopeWhere,
     "UPPER(TRIM(TIPO)) = 'FCST 10+2 BANCO'",
     "NULLIF(TRIM(anomes), '') IS NOT NULL",
     ...execDim.conditions,
   ];
+  if (selectedMonths.length > 0 && selectedMonths.length < 12) {
+    execWhereConditions.push(
+      "SAFE_CAST(SPLIT(TRIM(anomes), '/')[SAFE_OFFSET(1)] AS INT64) IN UNNEST(@selectedMonths)"
+    );
+    execParams.selectedMonths = selectedMonths;
+  }
 
   const execFct102Sql = `
     SELECT
@@ -1788,8 +1846,8 @@ export async function getRealEstateExcelModelData(
   `;
 
   const [rawRows, execFct102Rows] = await Promise.all([
-    runBqQuery(bigquery, sql, dim.params),
-    execDim.canMatch ? runBqQuery(bigquery, execFct102Sql, execDim.params) : Promise.resolve([]),
+    runBqQuery(bigquery, sql, dreParams),
+    execDim.canMatch ? runBqQuery(bigquery, execFct102Sql, execParams) : Promise.resolve([]),
   ]);
 
   // Acumuladores por leaf_key -> [12 meses]
@@ -2117,24 +2175,34 @@ export async function exportRealEstateExcelModelBuffer(
 
   const round2 = (v: number) => Math.round((v * signMult) * 100) / 100;
 
+  const selectedMonths = parseMonthNums(options.filters?.anomes);
+  const monthIndices =
+    selectedMonths.length > 0 && selectedMonths.length < 12
+      ? selectedMonths.map((m) => m - 1)
+      : model.months.map((_, i) => i);
+
   const flatRows = model.basePl.map((row) => {
     const obj: Record<string, unknown> = {
       LINHA_PL: `${'  '.repeat(row.level)}${row.label}`,
       NIVEL: row.level,
     };
-    model.months.forEach((m, i) => {
+    monthIndices.forEach((i) => {
+      const m = model.months[i];
       obj[`BGT_${m}`] = round2(row.bgt[i]);
     });
     obj.BGT_FY2026 = round2(row.bgtFy);
-    model.months.forEach((m, i) => {
+    monthIndices.forEach((i) => {
+      const m = model.months[i];
       obj[`FCT84_${m}`] = round2(row.fct[i]);
     });
     obj.FCT84_FY2026 = round2(row.fctFy);
-    model.months.forEach((m, i) => {
+    monthIndices.forEach((i) => {
+      const m = model.months[i];
       obj[`FCT102_${m}`] = round2(row.fct102[i]);
     });
     obj.FCT102_FY2026 = round2(row.fct102Fy);
-    model.months.forEach((m, i) => {
+    monthIndices.forEach((i) => {
+      const m = model.months[i];
       const prefix = i < model.actCutoffMonth ? 'ACT' : 'FCT';
       obj[`${prefix}_${m}`] = round2(row.actFct[i]);
     });
